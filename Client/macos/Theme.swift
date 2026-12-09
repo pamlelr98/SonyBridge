@@ -171,6 +171,7 @@ private struct ThemedCard: ViewModifier {
             .padding(compact ? 12 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.card, in: shape)
+            .clipShape(shape)
             .overlay(shape.strokeBorder(palette.cardStroke, lineWidth: 1))
     }
 }
@@ -381,7 +382,7 @@ struct ThemeSwatch: View {
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: UInt32) {
         self.init(.sRGB,
                   red: Double((hex >> 16) & 0xFF) / 255,

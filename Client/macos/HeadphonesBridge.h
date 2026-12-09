@@ -82,6 +82,8 @@ typedef NS_ENUM(NSInteger, SHCAmbientMode) {
 // Runs the native Bluetooth device picker (modal, main thread) and connects to the chosen device.
 // completion is called on the main thread.
 - (void)scanAndConnectWithCompletion:(void (^)(BOOL ok, NSString * _Nullable error))completion;
+- (void)connectToAddress:(NSString *)address completion:(void (^)(BOOL ok, NSString * _Nullable error))completion
+    NS_SWIFT_NAME(connect(address:completion:));
 
 - (void)disconnect;
 

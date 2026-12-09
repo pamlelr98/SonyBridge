@@ -49,6 +49,12 @@ struct ContentView: View {
             }
             ConnectButton(model: model)
                 .padding(.horizontal, 40)
+            if model.ldacEnabled || model.ldacErrorMessage != nil {
+                LDACControl(model: model)
+                    .themedCard()
+                    .frame(maxWidth: 340)
+                    .padding(.horizontal, 24)
+            }
             Spacer()
         }
     }
@@ -63,14 +69,16 @@ struct ContentView: View {
                 HStack(alignment: .top, spacing: 0) {
                     column { primaryCards }
                         .frame(width: 380)
-                    column(padding: [.vertical, .trailing]) { secondaryCards }
+                    column(padding: [.vertical, .trailing]) {
+                        Group { secondaryCards }.disabled(model.headsetControlsUnavailable)
+                    }
                         .frame(maxWidth: 580)
                 }
                 .frame(maxWidth: .infinity)
             } else {
                 column {
                     primaryCards
-                    secondaryCards
+                    Group { secondaryCards }.disabled(model.headsetControlsUnavailable)
                 }
             }
         }
@@ -87,9 +95,13 @@ struct ContentView: View {
     @ViewBuilder
     private var primaryCards: some View {
         deviceHero
-        ambientCard
+        if model.hasLDACPlayback {
+            LDACControl(model: model)
+                .themedCard()
+        }
+        ambientCard.disabled(model.headsetControlsUnavailable)
         if model.mode == .ambientSound {
-            ambientLevelCard
+            ambientLevelCard.disabled(model.headsetControlsUnavailable)
         }
     }
 
@@ -127,6 +139,7 @@ struct ContentView: View {
                     roundIcon("power", size: 14)
                 }
                 .buttonStyle(PlainButtonStyle())
+                .disabled(model.headsetControlsUnavailable)
             }
 
             // Product-style banner. Generic headphone graphic (device-specific Sony renders are
@@ -355,7 +368,7 @@ struct ContentView: View {
                     CapsuleButton(model.playbackPinned ? "Unfix" : "Fix") {
                         model.setPlaybackPinned(!model.playbackPinned)
                     }
-                    .disabled(model.multipointBusy)
+                    .disabled(model.multipointBusy || model.ldacTransitioning)
                 }
             }
             if model.hasPairedDevices {
@@ -409,12 +422,12 @@ struct ContentView: View {
 
     private func deviceRow(_ device: PairedDeviceInfo) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: deviceSymbol(device.classOfDevice))
+            Image(systemName: device.symbol)
                 .font(.system(size: 15))
                 .foregroundColor(device.connected ? palette.primary : palette.secondary)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.name.isEmpty ? device.address : device.name)
+                Text(device.displayName)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(device.connected ? palette.primary : palette.secondary)
                     .lineLimit(1)
@@ -444,18 +457,8 @@ struct ContentView: View {
                 }
                 .menuStyle(BorderlessButtonMenuStyle())
                 .fixedSize()
-                .disabled(model.multipointBusy)
+                .disabled(model.multipointBusy || model.ldacTransitioning)
             }
-        }
-    }
-
-    // Major device class lives in bits 8-12 of the class of device (1 = computer, 2 = phone).
-    private func deviceSymbol(_ classOfDevice: Int) -> String {
-        guard classOfDevice >= 0, classOfDevice != 0xFFFFFF else { return "dot.radiowaves.left.and.right" }
-        switch (classOfDevice >> 8) & 0x1F {
-        case 1: return "laptopcomputer"
-        case 2: return "iphone"
-        default: return "dot.radiowaves.left.and.right"
         }
     }
 
@@ -482,7 +485,7 @@ struct ContentView: View {
             } else if model.batteryLevel >= 0 {
                 aboutRow("Battery", "\(model.batteryLevel)%\(model.batteryCharging ? " (charging)" : "")")
             }
-            if !model.codec.isEmpty { aboutRow("Codec", model.codec) }
+            if !model.codec.isEmpty { aboutRow("Headset-reported codec", model.codec) }
             if !model.firmware.isEmpty { aboutRow("Firmware", model.firmware) }
             if !model.protocolVersion.isEmpty { aboutRow("Protocol", model.protocolVersion) }
             if !model.deviceMac.isEmpty { aboutRow("Bluetooth", model.deviceMac) }
@@ -591,7 +594,6 @@ struct ProductImage: View {
 // Battery, codec and (optionally) the current mode as capsule chips.
 struct StatusChips: View {
     @ObservedObject var model: HeadphonesModel
-    var showsMode = true
 
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -612,20 +614,17 @@ struct StatusChips: View {
                         budBattery("Case", model.batteryCase, charging: model.batteryCaseCharging)
                     }
                 } else if model.batteryLevel >= 0 {
-                    Image(systemName: model.batteryCharging ? "bolt.fill" : batterySymbol(model.batteryLevel))
-                        .foregroundColor(model.batteryLevel <= 20 ? palette.danger : palette.accent)
+                    BatteryIcon(level: model.batteryLevel, charging: model.batteryCharging)
                     chipText("\(model.batteryLevel)%")
                 } else {
                     Circle().fill(palette.accent).frame(width: 6, height: 6)
                     chipText("Connected")
                 }
             }
-            if !model.codec.isEmpty {
+            if !model.ldacEnabled && !model.codec.isEmpty {
                 chip { chipText(model.codec) }
             }
-            if showsMode {
-                chip { chipText(model.mode.displayName) }
-            }
+            chip { chipText(model.mode.displayName) }
         }
     }
 
@@ -649,15 +648,29 @@ struct StatusChips: View {
     // dropping it, so it reads as "in the case" instead of looking like the app lost track of it.
     private func budBattery(_ label: String, _ level: Int, charging: Bool) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: level < 0 ? "battery.0" : (charging ? "bolt.fill" : batterySymbol(level)))
-                .foregroundColor(level < 0 ? palette.secondary.opacity(0.5)
-                                 : (level <= 20 && !charging ? palette.danger : palette.accent))
+            BatteryIcon(level: level, charging: charging)
             chipText(level < 0 ? "\(label) --" : "\(label) \(level)%")
                 .foregroundColor(palette.secondary.opacity(level < 0 ? 0.5 : 1.0))
         }
     }
+}
 
-    private func batterySymbol(_ level: Int) -> String {
+struct BatteryIcon: View {
+    let level: Int
+    let charging: Bool
+
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = theme.palette(colorScheme)
+        Image(systemName: symbol)
+            .foregroundColor(level < 0 ? palette.secondary.opacity(0.5)
+                             : (level <= 20 && !charging ? palette.danger : palette.accent))
+    }
+
+    private var symbol: String {
+        if charging && level >= 0 { return "bolt.fill" }
         switch level {
         case ...15: return "battery.0"
         case ...50: return "battery.25"

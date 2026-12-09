@@ -25,13 +25,13 @@
         return NO;
     }
     else {
-        [_window makeKeyAndOrderFront:self];
+        [MenuBarController openMainWindow];
         return YES;
     }
 }
 
-- (void)applicationWillTerminate:(NSNotification *)aNotification {
-    // Insert code here to tear down your application
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    return [MenuBarController finishAudioBeforeTermination] ? NSTerminateLater : NSTerminateNow;
 }
 
 @end

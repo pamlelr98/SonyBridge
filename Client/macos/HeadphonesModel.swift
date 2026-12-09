@@ -3,10 +3,19 @@
 //  Observable view model wrapping the Obj-C++ HeadphonesBridge for SwiftUI.
 //
 
+import AppKit
 import Foundation
 import Combine
 
 private let keepSpeakToChatOffKey = "KeepSpeakToChatOffOnConnect"
+private let ldacQualityKey = "LDACQuality"
+private let audioCodecKey = "AudioStreamCodec"
+private let audioSampleRateKey = "AudioStreamDesiredSampleRate"
+private let audioUseVirtualDriverKey = "AudioStreamUseVirtualDriver"
+
+enum LDACPlaybackState: Equatable {
+    case off, starting, playing(Double), idle(Double), stopping
+}
 
 struct PairedDeviceInfo: Identifiable, Equatable {
     let name: String
@@ -18,6 +27,17 @@ struct PairedDeviceInfo: Identifiable, Equatable {
 
     var id: String { address }
     var connected: Bool { slot != 0 }
+    var displayName: String { name.isEmpty ? address : name }
+
+    // Bluetooth Class of Device uses bits 8–12 for the major device class.
+    var symbol: String {
+        guard classOfDevice >= 0, classOfDevice != 0xFFFFFF else { return "dot.radiowaves.left.and.right" }
+        switch (classOfDevice >> 8) & 0x1F {
+        case 1: return "laptopcomputer"
+        case 2: return "iphone"
+        default: return "dot.radiowaves.left.and.right"
+        }
+    }
 }
 
 final class HeadphonesModel: ObservableObject {
@@ -25,6 +45,11 @@ final class HeadphonesModel: ObservableObject {
     static let shared = HeadphonesModel()
 
     private let bridge = HeadphonesBridge()
+    private let audioRouting = MacAudioRouting()
+    private let ldacPlayback = LDACPlayback()
+    private var ldacControlReconnectAttempts = 0
+    private var ldacStopCompletions: [() -> Void] = []
+    private var terminating = false
 
     @Published var connected = false
     @Published var connecting = false
@@ -89,9 +114,67 @@ final class HeadphonesModel: ObservableObject {
     }
 
     @Published var errorMessage: String?
+    @Published private(set) var audioOutputs: [MacAudioRouting.Output] = []
+    @Published private(set) var ldacState: LDACPlaybackState = .off
+    @Published private(set) var ldacErrorMessage: String?
+    @Published private(set) var selectedAudioCodec: SHCAudioCodec = {
+        guard let stored = UserDefaults.standard.object(forKey: audioCodecKey) as? Int,
+              let codec = SHCAudioCodec(rawValue: stored) else { return .auto }
+        return codec
+    }()
+    @Published private(set) var ldacQuality = SHCLDACQuality(rawValue: UserDefaults.standard.integer(forKey: ldacQualityKey)) ?? .adaptive
+    @Published private(set) var useVirtualDriver = UserDefaults.standard.object(forKey: audioUseVirtualDriverKey) as? Bool ?? LDACPlayback.isVirtualDeviceInstalled()
+    @Published private(set) var desiredSampleRate: Double = UserDefaults.standard.double(forKey: audioSampleRateKey)
+    @Published private(set) var activeCodecName: String?
+    @Published private(set) var activeBitsPerSample = 0
+    @Published private(set) var supportedAudioCodecs: [SHCAudioCodec] = []
+    @Published private(set) var virtualDriverInstalled = LDACPlayback.isVirtualDeviceInstalled()
+    @Published private(set) var ldacBitrateHistory: [Double] = []
+    @Published private var reconnectingHeadsetControls = false
+
+    var hasLDACPlayback: Bool { LDACPlayback.isSupported() }
+    var hasDriverPackage: Bool { LDACPlayback.driverPackageURL() != nil }
+    var ldacEnabled: Bool { ldacState != .off }
+    var ldacTransitioning: Bool { ldacState == .starting || ldacState == .stopping }
+    var headsetControlsUnavailable: Bool { ldacTransitioning || reconnectingHeadsetControls }
+    var ldacActionTitle: String {
+        let label = activeCodecName ?? LDACPlayback.displayName(for: selectedAudioCodec)
+        return ldacEnabled ? "Turn Off \(label)" : "Enable High-Quality Audio"
+    }
+    var canChangeLDACQuality: Bool { hasLDACPlayback && !ldacTransitioning && (connected || ldacEnabled) }
+    var showsLDACQualityMenu: Bool {
+        selectedAudioCodec == .ldac || (selectedAudioCodec == .auto && (activeCodecName == nil || activeCodecName == "LDAC"))
+    }
+    var ldacSampleRate: Double? {
+        switch ldacState {
+        case let .playing(rate), let .idle(rate): return rate > 0 ? rate : nil
+        default: return nil
+        }
+    }
+    var ldacStatusText: String? {
+        let label = activeCodecName ?? (selectedAudioCodec == .auto ? "High-Quality Audio" : LDACPlayback.displayName(for: selectedAudioCodec))
+        switch ldacState {
+        case .off: return nil
+        case .starting: return "Starting \(label)…"
+        case .playing: return "Playing \(label)"
+        case .idle: return "Waiting for audio"
+        case .stopping: return "Returning audio to macOS…"
+        }
+    }
+    var canToggleLDAC: Bool {
+        if ldacEnabled { return ldacState != .stopping }
+        return hasLDACPlayback && connected && !connecting && !reconnectingHeadsetControls &&
+            !deviceMac.isEmpty && !multipointBusy && !playbackPinnedElsewhere
+    }
+
+    private var playbackPinnedElsewhere: Bool {
+        playbackPinned && playbackDevice?.isThisMac == false && thisMac != nil
+    }
 
     private var pollTimer: Timer?
     private var dynamicTimer: Timer?
+    private var ldacBitrateTimer: Timer?
+    private var bitrateUIVisible = false
 
     // Slider-drag coalescing (mirrors the ImGui in-flight gate in CrossPlatformGUI).
     // While an exchange is in flight, only the latest value is remembered; when the
@@ -106,9 +189,185 @@ final class HeadphonesModel: ObservableObject {
     // confirmed, so the off-on-connect enforcement fires at most once per connection.
     private var s2cAutoDisablePending = false
 
+    private init() {
+        audioRouting.observeOutputChanges { [weak self] in self?.refreshAudioOutputs() }
+        ldacPlayback.statusChanged = { [weak self] status, rate, error in
+            self?.ldacStatusChanged(status, rate: rate, error: error)
+        }
+    }
+
+    func refreshAudioOutputs() {
+        assignIfChanged(\.audioOutputs, audioRouting.availableOutputs())
+        assignIfChanged(\.virtualDriverInstalled, LDACPlayback.isVirtualDeviceInstalled())
+    }
+
+    func selectAudioOutput(_ output: MacAudioRouting.Output) {
+        if ldacEnabled {
+            stopLDAC { [weak self] in self?.applyAudioOutput(output) }
+        } else {
+            applyAudioOutput(output)
+        }
+    }
+
+    private func applyAudioOutput(_ output: MacAudioRouting.Output) {
+        errorMessage = audioRouting.selectOutput(output) ? nil : "Couldn't switch sound output to \(output.name)."
+        refreshAudioOutputs()
+    }
+
+    func toggleLDAC() {
+        guard canToggleLDAC else { return }
+        if ldacEnabled {
+            stopLDAC()
+            return
+        }
+        virtualDriverInstalled = LDACPlayback.isVirtualDeviceInstalled()
+        let useDriver = virtualDriverInstalled && useVirtualDriver
+        ldacErrorMessage = nil
+        activeCodecName = nil
+        activeBitsPerSample = 0
+        supportedAudioCodecs = []
+        ldacControlReconnectAttempts = 0
+        ldacState = .starting
+        // The A2DP takeover can close the existing ACL and all its channels. Reopen the
+        // Sony control channel once the new audio link is up.
+        stopDynamicPolling()
+        bridge.disconnect()
+        if let error = ldacPlayback.start(address: deviceMac,
+                                          codec: selectedAudioCodec,
+                                          quality: ldacQuality,
+                                          useVirtualDevice: useDriver,
+                                          desiredSampleRate: useDriver ? desiredSampleRate : 0) {
+            ldacStatusChanged(.off, rate: 0, error: error)
+        }
+    }
+
+    func stopLDAC(restoringHeadsetOutput: Bool = true, completion: (() -> Void)? = nil) {
+        guard ldacEnabled else { completion?(); return }
+        if let completion { ldacStopCompletions.append(completion) }
+        assignIfChanged(\.ldacState, .stopping)
+        stopTrackingLDACBitrate()
+        ldacPlayback.stop(restoringHeadsetOutput: restoringHeadsetOutput)
+    }
+
+    func setAudioCodec(_ codec: SHCAudioCodec) {
+        guard canChangeLDACQuality, codec != selectedAudioCodec else { return }
+        selectedAudioCodec = codec
+        UserDefaults.standard.set(codec.rawValue, forKey: audioCodecKey)
+        ldacPlayback.update(codec: codec, quality: ldacQuality, desiredSampleRate: effectiveDesiredSampleRate)
+    }
+
+    func setLDACQuality(_ quality: SHCLDACQuality) {
+        guard canChangeLDACQuality, quality != ldacQuality else { return }
+        ldacQuality = quality
+        UserDefaults.standard.set(quality.rawValue, forKey: ldacQualityKey)
+        ldacPlayback.update(codec: selectedAudioCodec, quality: quality, desiredSampleRate: effectiveDesiredSampleRate)
+    }
+
+    func setStreamMode(useVirtualDriver: Bool, desiredSampleRate: Double) {
+        guard canChangeLDACQuality else { return }
+        let modeChanged = useVirtualDriver != self.useVirtualDriver
+        self.useVirtualDriver = useVirtualDriver
+        self.desiredSampleRate = desiredSampleRate
+        UserDefaults.standard.set(useVirtualDriver, forKey: audioUseVirtualDriverKey)
+        UserDefaults.standard.set(desiredSampleRate, forKey: audioSampleRateKey)
+        guard ldacEnabled else { return }
+        if modeChanged {
+            stopLDAC { [weak self] in self?.toggleLDAC() }
+        } else {
+            ldacPlayback.update(codec: selectedAudioCodec, quality: ldacQuality, desiredSampleRate: effectiveDesiredSampleRate)
+        }
+    }
+
+    private var effectiveDesiredSampleRate: Double {
+        (virtualDriverInstalled && useVirtualDriver) ? desiredSampleRate : 0
+    }
+
+    func openDriverInstaller() {
+        guard let url = LDACPlayback.driverPackageURL() else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func setBitrateUIVisible(_ visible: Bool) {
+        guard visible != bitrateUIVisible else { return }
+        bitrateUIVisible = visible
+        if visible {
+            if case .playing = ldacState {
+                appendCurrentBitrate()
+                startTrackingLDACBitrate()
+            }
+        } else {
+            stopTrackingLDACBitrate()
+        }
+    }
+
+    func finishAudioBeforeTermination(completion: @escaping () -> Void) {
+        terminating = true
+        stopLDAC(completion: completion)
+    }
+
+    private func ldacStatusChanged(_ status: SHCLDACStatus, rate: Double, error: String?) {
+        if status == .off {
+            ldacState = .off
+            ldacErrorMessage = error
+            activeCodecName = nil
+            activeBitsPerSample = 0
+            supportedAudioCodecs = []
+            stopTrackingLDACBitrate()
+            refreshAudioOutputs()
+            let completions = ldacStopCompletions
+            ldacStopCompletions.removeAll()
+            if !terminating && connected && !bridge.connected && !reconnectingHeadsetControls {
+                reconnectHeadsetControls()
+            }
+            completions.forEach { $0() }
+        } else if ldacState != .stopping {
+            assignIfChanged(\.activeCodecName, ldacPlayback.activeCodecName)
+            assignIfChanged(\.activeBitsPerSample, Int(ldacPlayback.activeBitsPerSample))
+            assignIfChanged(\.supportedAudioCodecs, ldacPlayback.supportedCodecs.compactMap { SHCAudioCodec(rawValue: $0.intValue) })
+            assignIfChanged(\.ldacState, status == .playing ? .playing(rate) : .idle(rate))
+            if status == .playing {
+                startTrackingLDACBitrate()
+            } else {
+                stopTrackingLDACBitrate(clearHistory: false)
+            }
+            if connected && !bridge.connected && ldacControlReconnectAttempts == 0 && !reconnectingHeadsetControls {
+                reconnectHeadsetControls()
+            }
+        }
+    }
+
+    private func startTrackingLDACBitrate() {
+        guard bitrateUIVisible, ldacBitrateTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            self?.appendCurrentBitrate()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        ldacBitrateTimer = timer
+    }
+
+    private func appendCurrentBitrate() {
+        let bitrate = ldacPlayback.recentBitrate
+        guard bitrate.isFinite, bitrate > 0 else { return }
+        ldacBitrateHistory = Array((ldacBitrateHistory + [bitrate]).suffix(20))
+    }
+
+    private func stopTrackingLDACBitrate(clearHistory: Bool = true) {
+        ldacBitrateTimer?.invalidate()
+        ldacBitrateTimer = nil
+        if clearHistory {
+            assignIfChanged(\.ldacBitrateHistory, [])
+        }
+    }
+
     func connect() {
+        guard !terminating && !reconnectingHeadsetControls else { return }
+        if ldacEnabled {
+            stopLDAC { [weak self] in self?.connect() }
+            return
+        }
         connecting = true
         errorMessage = nil
+        ldacErrorMessage = nil
         // Defer so SwiftUI can render the "Connecting…" state before the modal picker blocks the main thread.
         DispatchQueue.main.async {
             self.bridge.scanAndConnect { ok, error in
@@ -128,6 +387,7 @@ final class HeadphonesModel: ObservableObject {
 
     func refreshStatus() {
         bridge.refreshStatus {
+            self.syncFromBridge()
             self.syncBatteryFromBridge()
             self.eqPreset = self.bridge.eqPreset
             self.supportsEqualizer = self.bridge.supportsEqualizer
@@ -166,16 +426,19 @@ final class HeadphonesModel: ObservableObject {
     }
 
     func switchPlayback(to device: PairedDeviceInfo, fix: Bool) {
+        guard !headsetControlsUnavailable else { return }
         multipointBusy = true
         errorMessage = nil
         bridge.switchPlayback(toAddress: device.address, fix: fix) { ok, error in
             self.multipointBusy = false
             if !ok, let error = error { self.errorMessage = error }
+            if ok && !device.isThisMac { self.stopLDAC(restoringHeadsetOutput: false) }
             self.syncMultipointFromBridge()
         }
     }
 
     func setPlaybackPinned(_ pinned: Bool) {
+        guard !headsetControlsUnavailable else { return }
         multipointBusy = true
         errorMessage = nil
         bridge.setPlaybackPinned(pinned) { ok, error in
@@ -196,6 +459,21 @@ final class HeadphonesModel: ObservableObject {
         hasMultipointSetting = bridge.hasMultipointSetting
         multipointEnabled = bridge.multipointEnabled
         multipointDiagnostics = bridge.multipointDiagnostics
+
+        if ldacEnabled {
+            let switchedElsewhere = playbackPinnedElsewhere ||
+                (hasPlaybackPinState && playbackDevice?.isThisMac == false && thisMac != nil)
+            if switchedElsewhere { stopLDAC(restoringHeadsetOutput: false) }
+            return
+        }
+
+        if connected && hasPlaybackPinState && thisMac != nil {
+            if !playbackPinned {
+                audioRouting.sync(headsetAddress: deviceMac, pinnedElsewhere: false)
+            } else if let playbackDevice = playbackDevice {
+                audioRouting.sync(headsetAddress: deviceMac, pinnedElsewhere: !playbackDevice.isThisMac)
+            }
+        }
     }
 
     private func readEqBands() -> [Int] {
@@ -252,9 +530,9 @@ final class HeadphonesModel: ObservableObject {
         stopDynamicPolling()
         var tick = 0
         dynamicTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            guard let self = self, self.connected else { return }
-            // Every 5th tick (10 s), also re-read which device has playback, so the menu-bar icon follows
-            // changes made from the phone. Skipped while a multipoint write or refresh is in flight.
+            guard let self = self, self.connected, self.bridge.connected else { return }
+            // Every 5th tick (10 s), re-read playback so the panel and audio routing follow changes
+            // made from other devices. Skip while a multipoint write or refresh is in flight.
             tick += 1
             if tick % 5 == 0 && self.hasPairedDevices && !self.multipointBusy && !self.refreshingMultipoint {
                 self.bridge.refreshMultipoint { self.syncMultipointFromBridge() }
@@ -338,6 +616,8 @@ final class HeadphonesModel: ObservableObject {
     }
 
     func disconnect() {
+        guard !headsetControlsUnavailable else { return }
+        stopLDAC()
         stopWatchingConnection()
         stopDynamicPolling()
         pendingPush = nil
@@ -356,6 +636,11 @@ final class HeadphonesModel: ObservableObject {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             if self.connected && !self.bridge.connected {
+                if self.ldacTransitioning || self.reconnectingHeadsetControls { return }
+                if self.ldacEnabled && self.ldacControlReconnectAttempts < 2 {
+                    self.reconnectHeadsetControls()
+                    return
+                }
                 self.connected = false
                 self.deviceName = ""
                 self.errorMessage = "Headphones disconnected."
@@ -365,6 +650,21 @@ final class HeadphonesModel: ObservableObject {
                 // linger with Fix/Switch enabled.
                 self.bridge.disconnect()
                 self.syncMultipointFromBridge()
+            }
+        }
+    }
+
+    private func reconnectHeadsetControls() {
+        ldacControlReconnectAttempts += 1
+        reconnectingHeadsetControls = true
+        bridge.connect(address: deviceMac) { [weak self] ok, _ in
+            guard let self else { return }
+            self.reconnectingHeadsetControls = false
+            if ok && self.connected {
+                self.refreshStatus()
+                self.startDynamicPolling()
+            } else if ok {
+                self.bridge.disconnect()
             }
         }
     }
@@ -417,6 +717,7 @@ final class HeadphonesModel: ObservableObject {
     }
 
     private func syncFromBridge() {
+        if ldacEnabled && !bridge.connected { return }
         assignIfChanged(\.connected, bridge.connected)
         assignIfChanged(\.deviceName, bridge.deviceName ?? "")
         assignIfChanged(\.deviceMac, bridge.deviceMac ?? "")

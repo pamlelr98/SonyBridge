@@ -59,11 +59,12 @@ on macOS, and a matching modern UI on Windows/Linux.
 - 🖼️ **Device hero image** — your headphones' official Sony product render
 - 🔄 **Live button sync** — changes made on the headset reflect in the app
 - 🔌 **Auto-connect** to your already-paired Sony headset
-- 🍫 **Menu-bar quick controls** — click the menu-bar icon for mode, ambient level, Focus on Voice, EQ preset, battery and playback pinning without opening the window (right-click for the menu)
+- 🍫 **Menu-bar quick controls** — click the menu-bar icon for mode, ambient level, Focus on Voice, EQ preset, battery, output switching, high-quality audio and multipoint devices without opening the window (right-click for the menu); closing the main window hides the Dock icon while keeping SonyBridge running in the menu bar
 - ↔️ **Resizable window** — a tall single column by default; widen it past 720pt for a two-column layout
 - 📱 **Multipoint** — see which devices are connected, switch playback between them, pin playback to this Mac, and turn "Connect to 2 devices" on or off
 - 🧬 **Dual-protocol** — auto-detects and speaks either protocol generation
 - 🌑 **Modern UI** — three themes on macOS (Refined Dark, Native Glass, Sony Signature), shaped after Sony's own app; Dear ImGui on Windows/Linux
+- **High-quality Bluetooth audio (macOS 14.2+)** — opt-in A2DP streaming supporting **LDAC** (adaptive, 990, 660, 330 kbps), **aptX HD**, **aptX**, **AAC**, and **SBC XQ** via a Core Audio process tap while keeping App Sandbox enabled, with AVRCP media-key and volume sync. Install the optional `SonyBridgeAudioDriver.pkg` from the audio card for **88.2 / 96 kHz · 24-bit** output. Turn off high-quality audio to use the headset microphone.
 
 <details>
 <summary><b>📸 Full screenshots</b></summary>
@@ -158,14 +159,14 @@ first time (`brew trust AmitRajput-Dev/tap`).
 <details>
 <summary><b>macOS (native SwiftUI app)</b></summary>
 
-Requires **Xcode 14+**.
+Requires Xcode with the **macOS 14.2 SDK or later**.
 
 ```sh
 git clone --recurse-submodules https://github.com/AmitRajput-Dev/SonyBridge.git
 open SonyBridge/Client/macos/SonyHeadphonesClient.xcodeproj
 ```
 
-Then ⌘R.
+Then ⌘R. Run offline macOS protocol and codec tests with `sh Client/tests/run-macos.sh`. If you installed the optional 96 kHz HAL audio driver (`SonyBridgeAudioDriver.pkg`), remove it anytime with `sh Client/macos/AudioDriver/uninstall-driver.sh`.
 </details>
 
 <details>
@@ -221,6 +222,7 @@ SonyBridge builds directly on the work of:
 - [**SonyHeadphonesClient**](https://github.com/Plutoberth/SonyHeadphonesClient) by Plutoberth, Mr-M33533K5 &amp; contributors — the original cross-platform client and protocol foundation
 - [**semvis123**](https://github.com/semvis123) — the original macOS port
 - [**GadgetBridge**](https://codeberg.org/Freeyourgadget/Gadgetbridge) — reverse-engineered v2 protocol reference
+- [**Blue Bloom**](https://github.com/jonathanlu98/bluebloom) — macOS A2DP engine (`LDAC`, `aptX HD`, `aptX`, `AAC`, `SBC XQ`), AVRCP controls, and optional virtual audio driver architecture (`Client/macos/LDAC/README.md`)
 
 **Community contributors & testers:**
 
@@ -244,4 +246,4 @@ using a reverse-engineered protocol, for interoperability. Use at your own risk.
 
 ## 📄 License
 
-[MIT](LICENSE) — original copyright retained; see [Credits](#-credits).
+[MIT](LICENSE) — original copyright retained; see [Credits](#-credits) and [Client/macos/LDAC/README.md](Client/macos/LDAC/README.md) for third-party codec licenses (`libldac` &amp; AOSP `sbc` under Apache 2.0, `libfreeaptx` under GNU LGPL 2.1+).

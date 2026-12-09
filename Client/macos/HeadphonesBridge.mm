@@ -234,6 +234,26 @@ static BOOL SHCLooksLikeSonyHeadset(NSString *name) {
         return;
     }
 
+    [self connectToDevice:device completion:completion];
+}
+
+- (void)connectToAddress:(NSString *)address completion:(void (^)(BOOL, NSString * _Nullable))completion {
+    // Drain reads from the old RFCOMM channel before reusing the connector on the main thread.
+    dispatch_async(_cmdQueue, ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            IOBluetoothDevice *device = [IOBluetoothDevice deviceWithAddressString:address];
+            if (!device.isConnected) {
+                completion(NO, @"The headphones are no longer connected to this Mac.");
+                return;
+            }
+            // The drained commands may have advanced the packet sequence while the channel was down.
+            self->_bt->disconnect();
+            [self connectToDevice:device completion:completion];
+        });
+    });
+}
+
+- (void)connectToDevice:(IOBluetoothDevice *)device completion:(void (^)(BOOL, NSString * _Nullable))completion {
     // A device without an address string would hand std::string a null char* below (undefined
     // behaviour); getConnectedDevices() applies the same guard.
     NSString *address = [device addressString];

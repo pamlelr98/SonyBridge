@@ -7,6 +7,45 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2DAC00000000000000000010 /* LDACPlayback.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000010 /* LDACPlayback.m */; };
+		2DAC00000000000000000030 /* LDACRemoteControls.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000030 /* LDACRemoteControls.m */; };
+		2DAC00000000000000000033 /* AACEncoder.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000033 /* AACEncoder.m */; };
+		2DAC00000000000000000034 /* BitrateAdapter.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000034 /* BitrateAdapter.m */; };
+		2DAC00000000000000000035 /* CodecAAC.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000035 /* CodecAAC.m */; };
+		2DAC00000000000000000036 /* CodecAptX.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000036 /* CodecAptX.m */; };
+		2DAC00000000000000000037 /* CodecSBC.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000037 /* CodecSBC.m */; };
+		2DAC00000000000000000038 /* VirtualDeviceKeepAlive.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000038 /* VirtualDeviceKeepAlive.m */; };
+		2DAC00000000000000000039 /* freeaptx.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000039 /* freeaptx.c */; };
+		2DAC0000000000000000003A /* sbc_a2dp.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000003A /* sbc_a2dp.c */; };
+		2DAC0000000000000000003B /* sbc_analysis.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000003B /* sbc_analysis.c */; };
+		2DAC0000000000000000003C /* sbc_dct.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000003C /* sbc_dct.c */; };
+		2DAC0000000000000000003D /* sbc_dct_coeffs.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000003D /* sbc_dct_coeffs.c */; };
+		2DAC0000000000000000003E /* sbc_enc_bit_alloc_mono.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000003E /* sbc_enc_bit_alloc_mono.c */; };
+		2DAC0000000000000000003F /* sbc_enc_bit_alloc_ste.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000003F /* sbc_enc_bit_alloc_ste.c */; };
+		2DAC00000000000000000040 /* sbc_enc_coeffs.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000040 /* sbc_enc_coeffs.c */; };
+		2DAC00000000000000000041 /* sbc_encoder.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000041 /* sbc_encoder.c */; };
+		2DAC00000000000000000042 /* sbc_packing.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000042 /* sbc_packing.c */; };
+		2DAC00000000000000000046 /* COPYING in Resources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000046 /* COPYING */; };
+		2DAC00000000000000000011 /* A2DPCodec.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000011 /* A2DPCodec.m */; };
+		2DAC00000000000000000012 /* A2DPSource.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000012 /* A2DPSource.m */; };
+		2DAC00000000000000000013 /* AvrcpController.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000013 /* AvrcpController.m */; };
+		2DAC00000000000000000014 /* BBLog.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000014 /* BBLog.m */; };
+		2DAC00000000000000000015 /* ClassicXPC.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000015 /* ClassicXPC.m */; };
+		2DAC00000000000000000016 /* CodecLDAC.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000016 /* CodecLDAC.m */; };
+		2DAC00000000000000000017 /* HandsfreeGateway.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000017 /* HandsfreeGateway.m */; };
+		2DAC00000000000000000018 /* HeadsetAudioGuard.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000018 /* HeadsetAudioGuard.m */; };
+		2DAC00000000000000000019 /* MediaStreamer.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000019 /* MediaStreamer.m */; };
+		2DAC0000000000000000001A /* SystemAudio.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001A /* SystemAudio.m */; };
+		2DAC0000000000000000001B /* ldacBT.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001B /* ldacBT.c */; };
+		2DAC0000000000000000001C /* ldaclib.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001C /* ldaclib.c */; };
+		2DAC0000000000000000001D /* ldacBT_abr.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001D /* ldacBT_abr.c */; };
+		2DAC0000000000000000001E /* ldac_a2dp.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001E /* ldac_a2dp.c */; };
+		2DAC0000000000000000002B /* LICENSE-BlueBloom in Resources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000002B /* LICENSE-BlueBloom */; };
+		2DAC0000000000000000002C /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000002C /* LICENSE */; };
+		2DAC0000000000000000002D /* NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000002D /* NOTICE */; };
+		2DAC0000000000000000002E /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000002E /* CoreAudio.framework */; };
+		2DAC0000000000000000002F /* CoreWLAN.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000002F /* CoreWLAN.framework */; };
+		2DAC00000000000000000032 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000032 /* AudioToolbox.framework */; };
 		A87B328B259FAA8B00EA6551 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A87B328A259FAA8B00EA6551 /* Cocoa.framework */; };
 		A87B328E259FAB0E00EA6551 /* IOBluetoothUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A87B328D259FAB0E00EA6551 /* IOBluetoothUI.framework */; };
 		A8A3D31E283EC38600148E80 /* Headphones.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A8A3D31D283EC38600148E80 /* Headphones.cpp */; };
@@ -26,10 +65,66 @@
 		CC00000000000000000000A1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000000000000A2 /* Theme.swift */; };
 		CC00000000000000000000A3 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000000000000A4 /* MenuBarController.swift */; };
 		CC00000000000000000000A5 /* QuickControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000000000000A6 /* QuickControlsView.swift */; };
+		CC00000000000000000000A7 /* MacAudioRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000000000000A8 /* MacAudioRouting.swift */; };
 		DD0000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000002 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1DAC00000000000000000010 /* LDACPlayback.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "LDACPlayback.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000030 /* LDACRemoteControls.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "LDACRemoteControls.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000033 /* AACEncoder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/AACEncoder.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000034 /* BitrateAdapter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/BitrateAdapter.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000035 /* CodecAAC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/CodecAAC.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000036 /* CodecAptX.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/CodecAptX.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000037 /* CodecSBC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/CodecSBC.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000038 /* VirtualDeviceKeepAlive.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/VirtualDeviceKeepAlive.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000039 /* freeaptx.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libfreeaptx/freeaptx.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000003A /* sbc_a2dp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/sbc_a2dp.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000003B /* sbc_analysis.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_analysis.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000003C /* sbc_dct.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_dct.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000003D /* sbc_dct_coeffs.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_dct_coeffs.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000003E /* sbc_enc_bit_alloc_mono.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_enc_bit_alloc_mono.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000003F /* sbc_enc_bit_alloc_ste.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_enc_bit_alloc_ste.c"; sourceTree = "<group>"; };
+		1DAC00000000000000000040 /* sbc_enc_coeffs.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_enc_coeffs.c"; sourceTree = "<group>"; };
+		1DAC00000000000000000041 /* sbc_encoder.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_encoder.c"; sourceTree = "<group>"; };
+		1DAC00000000000000000042 /* sbc_packing.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sbc/encoder/srce/sbc_packing.c"; sourceTree = "<group>"; };
+		1DAC00000000000000000043 /* AACEncoder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/AACEncoder.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000044 /* BitrateAdapter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/BitrateAdapter.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000045 /* VirtualDeviceKeepAlive.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/VirtualDeviceKeepAlive.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000046 /* COPYING */ = {isa = PBXFileReference; lastKnownFileType = text; path = "libfreeaptx/COPYING"; sourceTree = "<group>"; };
+		1DAC00000000000000000011 /* A2DPCodec.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/A2DPCodec.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000012 /* A2DPSource.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/A2DPSource.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000013 /* AvrcpController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/AvrcpController.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000014 /* BBLog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/BBLog.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000015 /* ClassicXPC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/ClassicXPC.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000016 /* CodecLDAC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/CodecLDAC.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000017 /* HandsfreeGateway.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/HandsfreeGateway.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000018 /* HeadsetAudioGuard.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/HeadsetAudioGuard.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000019 /* MediaStreamer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/MediaStreamer.m"; sourceTree = "<group>"; };
+		1DAC0000000000000000001A /* SystemAudio.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/SystemAudio.m"; sourceTree = "<group>"; };
+		1DAC0000000000000000001B /* ldacBT.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/src/ldacBT.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000001C /* ldaclib.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/src/ldaclib.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000001D /* ldacBT_abr.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/abr/src/ldacBT_abr.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000001E /* ldac_a2dp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/ldac_a2dp.c"; sourceTree = "<group>"; };
+		1DAC0000000000000000001F /* LDACPlayback.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "LDACPlayback.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000031 /* LDACRemoteControls.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "LDACRemoteControls.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000020 /* A2DPCodec.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/A2DPCodec.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000021 /* A2DPProtocol.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/A2DPProtocol.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000022 /* A2DPSource.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/A2DPSource.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000023 /* AvrcpController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/AvrcpController.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000024 /* BBLog.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/BBLog.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000025 /* ClassicXPC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/ClassicXPC.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000026 /* HandsfreeGateway.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/HandsfreeGateway.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000027 /* HeadsetAudioGuard.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/HeadsetAudioGuard.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000028 /* MediaStreamer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/MediaStreamer.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000029 /* PCMSource.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/PCMSource.h"; sourceTree = "<group>"; };
+		1DAC0000000000000000002A /* SystemAudio.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/SystemAudio.h"; sourceTree = "<group>"; };
+		1DAC0000000000000000002B /* LICENSE-BlueBloom */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-BlueBloom"; sourceTree = "<group>"; };
+		1DAC0000000000000000002C /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "libldac/LICENSE"; sourceTree = "<group>"; };
+		1DAC0000000000000000002D /* NOTICE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "libldac/NOTICE"; sourceTree = "<group>"; };
+		1DAC0000000000000000002E /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = "System/Library/Frameworks/CoreAudio.framework"; sourceTree = SDKROOT; };
+		1DAC0000000000000000002F /* CoreWLAN.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = "System/Library/Frameworks/CoreWLAN.framework"; sourceTree = SDKROOT; };
+		1DAC00000000000000000032 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = "System/Library/Frameworks/AudioToolbox.framework"; sourceTree = SDKROOT; };
 		A863B14925A11DF500101F3B /* SonyHeadphonesClient.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SonyHeadphonesClient.entitlements; sourceTree = "<group>"; };
 		A87B327A259F69BA00EA6551 /* Constants.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = Constants.h; path = ../Constants.h; sourceTree = "<group>"; };
 		A87B328A259FAA8B00EA6551 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
@@ -64,6 +159,7 @@
 		CC00000000000000000000A2 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		CC00000000000000000000A4 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarController.swift; sourceTree = "<group>"; };
 		CC00000000000000000000A6 /* QuickControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickControlsView.swift; sourceTree = "<group>"; };
+		CC00000000000000000000A8 /* MacAudioRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAudioRouting.swift; sourceTree = "<group>"; };
 		CC0000000000000000000008 /* SonyHeadphonesClient-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "SonyHeadphonesClient-Bridging-Header.h"; sourceTree = "<group>"; };
 		DD0000000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -73,6 +169,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2DAC0000000000000000002E /* CoreAudio.framework in Frameworks */,
+				2DAC0000000000000000002F /* CoreWLAN.framework in Frameworks */,
 				A87B328E259FAB0E00EA6551 /* IOBluetoothUI.framework in Frameworks */,
 				A87B328B259FAA8B00EA6551 /* Cocoa.framework in Frameworks */,
 				A8DC790525769A6600447738 /* IOBluetooth.framework in Frameworks */,
@@ -82,6 +180,65 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		1DAC00000000000000000001 /* LDAC */ = {
+			isa = PBXGroup;
+			children = (
+				1DAC00000000000000000010 /* LDACPlayback.m */,
+				1DAC00000000000000000030 /* LDACRemoteControls.m */,
+				1DAC00000000000000000033 /* AACEncoder.m */,
+				1DAC00000000000000000034 /* BitrateAdapter.m */,
+				1DAC00000000000000000035 /* CodecAAC.m */,
+				1DAC00000000000000000036 /* CodecAptX.m */,
+				1DAC00000000000000000037 /* CodecSBC.m */,
+				1DAC00000000000000000038 /* VirtualDeviceKeepAlive.m */,
+				1DAC00000000000000000039 /* freeaptx.c */,
+				1DAC0000000000000000003A /* sbc_a2dp.c */,
+				1DAC0000000000000000003B /* sbc_analysis.c */,
+				1DAC0000000000000000003C /* sbc_dct.c */,
+				1DAC0000000000000000003D /* sbc_dct_coeffs.c */,
+				1DAC0000000000000000003E /* sbc_enc_bit_alloc_mono.c */,
+				1DAC0000000000000000003F /* sbc_enc_bit_alloc_ste.c */,
+				1DAC00000000000000000040 /* sbc_enc_coeffs.c */,
+				1DAC00000000000000000041 /* sbc_encoder.c */,
+				1DAC00000000000000000042 /* sbc_packing.c */,
+				1DAC00000000000000000043 /* AACEncoder.h */,
+				1DAC00000000000000000044 /* BitrateAdapter.h */,
+				1DAC00000000000000000045 /* VirtualDeviceKeepAlive.h */,
+				1DAC00000000000000000046 /* COPYING */,
+				1DAC00000000000000000011 /* A2DPCodec.m */,
+				1DAC00000000000000000012 /* A2DPSource.m */,
+				1DAC00000000000000000013 /* AvrcpController.m */,
+				1DAC00000000000000000014 /* BBLog.m */,
+				1DAC00000000000000000015 /* ClassicXPC.m */,
+				1DAC00000000000000000016 /* CodecLDAC.m */,
+				1DAC00000000000000000017 /* HandsfreeGateway.m */,
+				1DAC00000000000000000018 /* HeadsetAudioGuard.m */,
+				1DAC00000000000000000019 /* MediaStreamer.m */,
+				1DAC0000000000000000001A /* SystemAudio.m */,
+				1DAC0000000000000000001B /* ldacBT.c */,
+				1DAC0000000000000000001C /* ldaclib.c */,
+				1DAC0000000000000000001D /* ldacBT_abr.c */,
+				1DAC0000000000000000001E /* ldac_a2dp.c */,
+				1DAC0000000000000000001F /* LDACPlayback.h */,
+				1DAC00000000000000000031 /* LDACRemoteControls.h */,
+				1DAC00000000000000000020 /* A2DPCodec.h */,
+				1DAC00000000000000000021 /* A2DPProtocol.h */,
+				1DAC00000000000000000022 /* A2DPSource.h */,
+				1DAC00000000000000000023 /* AvrcpController.h */,
+				1DAC00000000000000000024 /* BBLog.h */,
+				1DAC00000000000000000025 /* ClassicXPC.h */,
+				1DAC00000000000000000026 /* HandsfreeGateway.h */,
+				1DAC00000000000000000027 /* HeadsetAudioGuard.h */,
+				1DAC00000000000000000028 /* MediaStreamer.h */,
+				1DAC00000000000000000029 /* PCMSource.h */,
+				1DAC0000000000000000002A /* SystemAudio.h */,
+				1DAC0000000000000000002B /* LICENSE-BlueBloom */,
+				1DAC0000000000000000002C /* LICENSE */,
+				1DAC0000000000000000002D /* NOTICE */,
+			);
+			path = LDAC;
+			sourceTree = "<group>";
+		};
 		A8DC78BB25757BF300447738 = {
 			isa = PBXGroup;
 			children = (
@@ -116,6 +273,8 @@
 				CC00000000000000000000A2 /* Theme.swift */,
 				CC00000000000000000000A4 /* MenuBarController.swift */,
 				CC00000000000000000000A6 /* QuickControlsView.swift */,
+				CC00000000000000000000A8 /* MacAudioRouting.swift */,
+				1DAC00000000000000000001 /* LDAC */,
 				CC0000000000000000000008 /* SonyHeadphonesClient-Bridging-Header.h */,
 				DD0000000000000000000002 /* Assets.xcassets */,
 				A8DC790325769A6600447738 /* Frameworks */,
@@ -128,6 +287,9 @@
 				A87B328D259FAB0E00EA6551 /* IOBluetoothUI.framework */,
 				A87B328A259FAA8B00EA6551 /* Cocoa.framework */,
 				A8DC790425769A6600447738 /* IOBluetooth.framework */,
+				1DAC0000000000000000002E /* CoreAudio.framework */,
+				1DAC0000000000000000002F /* CoreWLAN.framework */,
+				1DAC00000000000000000032 /* AudioToolbox.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -142,6 +304,7 @@
 				A8DC78C025757BF300447738 /* Sources */,
 				A8DC78C125757BF300447738 /* Frameworks */,
 				A8DC78C225757BF300447738 /* Resources */,
+				2DAC00000000000000000047 /* Build Audio Driver Package */,
 			);
 			buildRules = (
 			);
@@ -188,6 +351,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2DAC0000000000000000002B /* LICENSE-BlueBloom in Resources */,
+				2DAC0000000000000000002C /* LICENSE in Resources */,
+				2DAC0000000000000000002D /* NOTICE in Resources */,
+				2DAC00000000000000000046 /* COPYING in Resources */,
 				A8DC793225769EA500447738 /* Main.storyboard in Resources */,
 				DD0000000000000000000001 /* Assets.xcassets in Resources */,
 			);
@@ -195,11 +362,65 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		2DAC00000000000000000047 /* Build Audio Driver Package */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/AudioDriver/SonyBridgeAudioDevice.c",
+				"$(SRCROOT)/AudioDriver/VirtualDeviceProtocol.h",
+				"$(SRCROOT)/AudioDriver/Info.plist",
+				"$(SRCROOT)/AudioDriver/build-driver-pkg.sh",
+			);
+			name = "Build Audio Driver Package";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SonyBridgeAudioDriver.pkg",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pkg=$(sh \"$SRCROOT/AudioDriver/build-driver-pkg.sh\" \"$TARGET_TEMP_DIR/AudioDriver\")\ncp \"$pkg\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SonyBridgeAudioDriver.pkg\"\ncp \"$SRCROOT/LDAC/sbc/NOTICE\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/NOTICE-sbc\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		A8DC78C025757BF300447738 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2DAC00000000000000000010 /* LDACPlayback.m in Sources */,
+				2DAC00000000000000000030 /* LDACRemoteControls.m in Sources */,
+				2DAC00000000000000000033 /* AACEncoder.m in Sources */,
+				2DAC00000000000000000034 /* BitrateAdapter.m in Sources */,
+				2DAC00000000000000000035 /* CodecAAC.m in Sources */,
+				2DAC00000000000000000036 /* CodecAptX.m in Sources */,
+				2DAC00000000000000000037 /* CodecSBC.m in Sources */,
+				2DAC00000000000000000038 /* VirtualDeviceKeepAlive.m in Sources */,
+				2DAC00000000000000000039 /* freeaptx.c in Sources */,
+				2DAC0000000000000000003A /* sbc_a2dp.c in Sources */,
+				2DAC0000000000000000003B /* sbc_analysis.c in Sources */,
+				2DAC0000000000000000003C /* sbc_dct.c in Sources */,
+				2DAC0000000000000000003D /* sbc_dct_coeffs.c in Sources */,
+				2DAC0000000000000000003E /* sbc_enc_bit_alloc_mono.c in Sources */,
+				2DAC0000000000000000003F /* sbc_enc_bit_alloc_ste.c in Sources */,
+				2DAC00000000000000000040 /* sbc_enc_coeffs.c in Sources */,
+				2DAC00000000000000000041 /* sbc_encoder.c in Sources */,
+				2DAC00000000000000000042 /* sbc_packing.c in Sources */,
+				2DAC00000000000000000011 /* A2DPCodec.m in Sources */,
+				2DAC00000000000000000012 /* A2DPSource.m in Sources */,
+				2DAC00000000000000000013 /* AvrcpController.m in Sources */,
+				2DAC00000000000000000014 /* BBLog.m in Sources */,
+				2DAC00000000000000000015 /* ClassicXPC.m in Sources */,
+				2DAC00000000000000000016 /* CodecLDAC.m in Sources */,
+				2DAC00000000000000000017 /* HandsfreeGateway.m in Sources */,
+				2DAC00000000000000000018 /* HeadsetAudioGuard.m in Sources */,
+				2DAC00000000000000000019 /* MediaStreamer.m in Sources */,
+				2DAC0000000000000000001A /* SystemAudio.m in Sources */,
+				2DAC0000000000000000001B /* ldacBT.c in Sources */,
+				2DAC0000000000000000001C /* ldaclib.c in Sources */,
+				2DAC0000000000000000001D /* ldacBT_abr.c in Sources */,
+				2DAC0000000000000000001E /* ldac_a2dp.c in Sources */,
 				A8A3D31E283EC38600148E80 /* Headphones.cpp in Sources */,
 				A8DC78EB2576923D00447738 /* main.mm in Sources */,
 				A8DC78EC2576923D00447738 /* MacOSBluetoothConnector.mm in Sources */,
@@ -215,6 +436,7 @@
 				CC00000000000000000000A1 /* Theme.swift in Sources */,
 				CC00000000000000000000A3 /* MenuBarController.swift in Sources */,
 				CC00000000000000000000A5 /* QuickControlsView.swift in Sources */,
+				CC00000000000000000000A7 /* MacAudioRouting.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -345,6 +567,18 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)",
+					"$(SRCROOT)/AudioDriver",
+					"$(SRCROOT)/LDAC",
+					"$(SRCROOT)/LDAC/libldac",
+					"$(SRCROOT)/LDAC/libldac/inc",
+					"$(SRCROOT)/LDAC/libldac/abr/inc",
+					"$(SRCROOT)/LDAC/sbc",
+					"$(SRCROOT)/LDAC/sbc/encoder/include",
+					"$(SRCROOT)/LDAC/libfreeaptx",
+				);
 				INFOPLIST_FILE = "$(SRCROOT)/info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -376,6 +610,18 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)",
+					"$(SRCROOT)/AudioDriver",
+					"$(SRCROOT)/LDAC",
+					"$(SRCROOT)/LDAC/libldac",
+					"$(SRCROOT)/LDAC/libldac/inc",
+					"$(SRCROOT)/LDAC/libldac/abr/inc",
+					"$(SRCROOT)/LDAC/sbc",
+					"$(SRCROOT)/LDAC/sbc/encoder/include",
+					"$(SRCROOT)/LDAC/libfreeaptx",
+				);
 				INFOPLIST_FILE = "$(SRCROOT)/info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

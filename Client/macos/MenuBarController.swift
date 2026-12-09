@@ -7,16 +7,16 @@ import AppKit
 import Combine
 import SwiftUI
 
-// Installed once from AppDelegate; reads and drives the same HeadphonesModel as the window. The icon shows the
-// playback device next to the headphones (phone, computer, or its multipoint slot number), and the headphones
-// fill in while playback is fixed to this Mac.
-@objc final class MenuBarController: NSObject, NSMenuDelegate {
+// Installed once from AppDelegate; reads and drives the same HeadphonesModel as the window.
+@objc final class MenuBarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private static var instance: MenuBarController?
 
     private let model = HeadphonesModel.shared
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private let popover = NSPopover()
+    private weak var mainWindow: NSWindow?
+    private var lastIconState: (connected: Bool, pinned: Bool, toolTip: String)?
     private var cancellables = Set<AnyCancellable>()
 
     @objc static func install() {
@@ -24,6 +24,14 @@ import SwiftUI
         // The panel can open before the window has appeared, so don't wait for it to apply the theme.
         AppTheme.stored.applyToApp()
         instance = MenuBarController()
+    }
+
+    @objc static func finishAudioBeforeTermination() -> Bool {
+        guard let model = instance?.model, model.ldacEnabled else { return false }
+        model.finishAudioBeforeTermination {
+            DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        return true
     }
 
     private override init() {
@@ -38,6 +46,7 @@ import SwiftUI
         if #available(macOS 13.0, *) { panel.sizingOptions = .preferredContentSize }
         popover.contentViewController = panel
         popover.behavior = .transient
+        popover.delegate = self
 
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusItemClicked(_:))
@@ -47,6 +56,54 @@ import SwiftUI
         model.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.updateIcon() } }
             .store(in: &cancellables)
+
+        mainWindow = NSApp.windows.first(where: Self.isPrimaryWindow)
+        let nc = NotificationCenter.default
+        for name in [
+            NSWindow.willCloseNotification,
+            NSWindow.didBecomeMainNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification,
+            NSApplication.didHideNotification,
+            NSApplication.didUnhideNotification,
+        ] {
+            nc.addObserver(self, selector: #selector(visibilityDidChange(_:)), name: name, object: nil)
+        }
+        DispatchQueue.main.async { [weak self] in self?.syncBitrateUIVisibility() }
+    }
+
+    private static func isPrimaryWindow(_ window: NSWindow) -> Bool {
+        window.contentViewController != nil && !(window is NSPanel) && window.styleMask.contains(.closable)
+    }
+
+    @objc private func visibilityDidChange(_ notification: Notification) {
+        if notification.name == NSWindow.willCloseNotification,
+           let window = notification.object as? NSWindow,
+           Self.isPrimaryWindow(window) {
+            mainWindow = window
+            DispatchQueue.main.async { [weak self] in
+                if !NSApp.windows.contains(where: { Self.isPrimaryWindow($0) && $0.isVisible }) {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+                self?.syncBitrateUIVisibility()
+            }
+            return
+        }
+        DispatchQueue.main.async { [weak self] in self?.syncBitrateUIVisibility() }
+    }
+
+    private func syncBitrateUIVisibility() {
+        let windowVisible = !NSApp.isHidden &&
+            NSApp.windows.contains { Self.isPrimaryWindow($0) && $0.isVisible && !$0.isMiniaturized }
+        model.setBitrateUIVisible(popover.isShown || windowVisible)
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        syncBitrateUIVisibility()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        syncBitrateUIVisibility()
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
@@ -61,6 +118,7 @@ import SwiftUI
             popover.performClose(nil)
         } else {
             refreshMultipointIfIdle()
+            model.refreshAudioOutputs()
             if let panel = popover.contentViewController, #unavailable(macOS 13.0) {
                 popover.contentSize = panel.view.fittingSize
             }
@@ -69,9 +127,13 @@ import SwiftUI
         }
     }
 
-    static func openMainWindow() {
+    @objc static func openMainWindow() {
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first { $0.contentViewController != nil && !($0 is NSPanel) }?.makeKeyAndOrderFront(nil)
+        let window = instance?.mainWindow ?? NSApp.windows.first(where: isPrimaryWindow)
+        instance?.mainWindow = window
+        window?.makeKeyAndOrderFront(nil)
+        instance?.syncBitrateUIVisibility()
     }
 
     // Re-read so the panel or menu reflects changes made from the phone or the headset.
@@ -81,52 +143,25 @@ import SwiftUI
         }
     }
 
-    // Phone if the name says so, computer for this Mac (or another Mac), otherwise the slot number.
-    private func playbackSymbol(for device: PairedDeviceInfo) -> String {
-        let name = device.name.lowercased()
-        if name.contains("phone") { return "iphone" }
-        if device.isThisMac || name.contains("mac") { return "laptopcomputer" }
-        return "\(device.slot).circle"
-    }
-
     private func updateIcon() {
-        let base = model.playbackPinnedToThisMac ? "headphones.circle.fill" : "headphones"
+        let symbol = model.playbackPinnedToThisMac ? "headphones.circle.fill" : "headphones"
         let device = model.playbackDevice
-        statusItem.button?.image = Self.icon(base: base, accessory: device.map(playbackSymbol(for:)))
-        statusItem.button?.appearsDisabled = !model.connected
+        let toolTip: String
         if let device = device {
-            let name = device.name.isEmpty ? device.address : device.name
-            statusItem.button?.toolTip = "Playing on \(name)" + (model.playbackPinned ? " (fixed)" : "")
+            toolTip = "Playing on \(device.displayName)" + (model.playbackPinned ? " (fixed)" : "")
         } else {
-            statusItem.button?.toolTip = model.connected ? model.deviceName : "SonyBridge"
+            toolTip = model.connected ? model.deviceName : "SonyBridge"
         }
-    }
+        let nextState = (connected: model.connected, pinned: model.playbackPinnedToThisMac, toolTip: toolTip)
+        if let prev = lastIconState, prev == nextState { return }
+        lastIconState = nextState
 
-    // Draws the headphones symbol with an optional second symbol beside it, as one template image.
-    private static func icon(base: String, accessory: String?) -> NSImage? {
-        let baseConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let accessoryConfig = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
-        guard let baseImage = NSImage(systemSymbolName: base, accessibilityDescription: "SonyBridge")?
-            .withSymbolConfiguration(baseConfig) else { return nil }
-        guard let accessory = accessory,
-              let accessoryImage = NSImage(systemSymbolName: accessory, accessibilityDescription: nil)?
-                .withSymbolConfiguration(accessoryConfig) else {
-            baseImage.isTemplate = true
-            return baseImage
-        }
-        let spacing: CGFloat = 2
-        let size = NSSize(width: baseImage.size.width + spacing + accessoryImage.size.width,
-                          height: max(baseImage.size.height, accessoryImage.size.height))
-        let image = NSImage(size: size, flipped: false) { _ in
-            baseImage.draw(in: NSRect(x: 0, y: (size.height - baseImage.size.height) / 2,
-                                      width: baseImage.size.width, height: baseImage.size.height))
-            accessoryImage.draw(in: NSRect(x: baseImage.size.width + spacing, y: (size.height - accessoryImage.size.height) / 2,
-                                           width: accessoryImage.size.width, height: accessoryImage.size.height))
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = "SonyBridge"
-        return image
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "SonyBridge")?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+        image?.isTemplate = true
+        statusItem.button?.image = image
+        statusItem.button?.appearsDisabled = !model.connected
+        statusItem.button?.toolTip = toolTip
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -138,14 +173,14 @@ import SwiftUI
                     let pinned = model.playbackPinnedToThisMac
                     let pin = actionItem(pinned ? "Playback Fixed to This Mac" : "Pin Playback to This Mac", #selector(pinToThisMac))
                     pin.state = pinned ? .on : .off
-                    pin.isEnabled = !pinned && !model.multipointBusy
+                    pin.isEnabled = !pinned && !model.multipointBusy && !model.headsetControlsUnavailable
                     menu.addItem(pin)
                 } else {
                     menu.addItem(disabledItem("This Mac isn't a connected device"))
                 }
                 if model.playbackPinned {
                     let unfix = actionItem("Unfix Playback", #selector(unfixPlayback))
-                    unfix.isEnabled = !model.multipointBusy
+                    unfix.isEnabled = !model.multipointBusy && !model.headsetControlsUnavailable
                     menu.addItem(unfix)
                 }
             }
@@ -161,6 +196,15 @@ import SwiftUI
             connect.isEnabled = !model.connecting
             menu.addItem(connect)
         }
+        if model.hasLDACPlayback && (model.connected || model.ldacEnabled || model.ldacErrorMessage != nil) {
+            menu.addItem(.separator())
+            let ldac = actionItem(model.ldacActionTitle, #selector(toggleLDAC))
+            ldac.isEnabled = model.canToggleLDAC
+            menu.addItem(ldac)
+            if let status = model.ldacStatusText ?? model.ldacErrorMessage {
+                menu.addItem(disabledItem(status))
+            }
+        }
         menu.addItem(.separator())
         menu.addItem(actionItem("Open SonyBridge", #selector(openWindow)))
         menu.addItem(actionItem("Quit SonyBridge", #selector(quit), key: "q"))
@@ -168,6 +212,7 @@ import SwiftUI
 
     @objc private func pinToThisMac() { model.pinPlaybackToThisMac() }
     @objc private func unfixPlayback() { model.setPlaybackPinned(false) }
+    @objc private func toggleLDAC() { model.toggleLDAC() }
     @objc private func openWindow() { Self.openMainWindow() }
     @objc private func quit() { NSApp.terminate(nil) }
 

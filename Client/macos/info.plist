@@ -20,6 +20,8 @@
 	<string>public.app-category.utilities</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>This app uses Bluetooth in order to connect to your headphones.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>SonyBridge captures Mac audio to play it through your headphones when you enable high-quality Bluetooth audio.</string>
 	<key>NSHighResolutionCapable</key>
 	<string>True</string>
 	<key>NSMainStoryboardFile</key>
