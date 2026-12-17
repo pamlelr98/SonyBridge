@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #import "LDAC/LDACPlayback.h"
+#import "LDAC/VirtualOutputRoute.h"
 #import "LDAC/LDACRemoteControls.h"
 #import "LDAC/Engine/A2DPCodec.h"
 #import "LDAC/Engine/AvrcpController.h"
@@ -112,6 +113,11 @@ static void TestMediaThread(void) {
 
 int main(void) {
     @autoreleasepool {
+        Require(SHCCanAdoptVirtualOutput(86, 86, 126), "unchanged headset route");
+        Require(SHCCanAdoptVirtualOutput(86, 126, 126), "macOS selected the published driver");
+        Require(!SHCCanAdoptVirtualOutput(86, 42, 126), "respect another output");
+        Require(!SHCCanAdoptVirtualOutput(86, 0, 0), "missing driver and output");
+        Require(!SHCCanAdoptVirtualOutput(0, 126, 126), "missing original route");
         uint8_t sample[3];
         PutS24(sample, -1.0f);
         Require(sample[0] == 0 && sample[1] == 0 && sample[2] == 0x80, "negative full scale lost one bit");

@@ -1,4 +1,5 @@
 #import "LDACPlayback.h"
+#import "VirtualOutputRoute.h"
 #import "LDACRemoteControls.h"
 #import "Engine/A2DPSource.h"
 #import "Engine/A2DPProtocol.h"
@@ -208,15 +209,20 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
         if (![LDACPlayback isVirtualDeviceInstalled]) {
             return @"Install the SonyBridge 96 kHz audio driver first, or turn off 96 kHz mode.";
         }
+        NSString *originalUID = DeviceUID(initialOutput);
+        if (!originalUID) return @"Cannot identify the original sound output.";
         [VirtualDeviceKeepAlive start];
         if (![VirtualDeviceKeepAlive waitForDevice:3.0]) {
             [VirtualDeviceKeepAlive stop];
             return @"SonyBridge virtual audio device did not appear. Restart coreaudiod or reinstall the driver.";
         }
-        if (CurrentDefaultOutput() != initialOutput || !(_previousOutputUID = DeviceUID(initialOutput))) {
+        AudioObjectID current = CurrentDefaultOutput();
+        if (!SHCCanAdoptVirtualOutput(initialOutput, current, FindAudioDeviceByUID(@kBBDeviceUID))) {
             [VirtualDeviceKeepAlive stop];
             return @"Sound output changed while waiting for the driver.";
         }
+        _previousOutputUID = originalUID;
+        initialOutput = current;
     }
 
     _selectedCodec = codec;
