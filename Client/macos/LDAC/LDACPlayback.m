@@ -178,6 +178,8 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     return options;
 }
 
+- (BOOL)returningToSystem { return _session.returningToSystem; }
+
 - (BOOL)outputWasChanged {
     return _sessionOutput != kAudioObjectUnknown && CurrentDefaultOutput() != _sessionOutput;
 }
@@ -201,6 +203,7 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     IOBluetoothDevice *device = [IOBluetoothDevice deviceWithAddressString:bluetoothAddress];
     if (!device.isPaired) return @"Pair the headphones with this Mac before enabling custom audio.";
 
+    __block AudioObjectID initialOutput = CurrentDefaultOutput();
     if (useVirtualDevice) {
         if (![LDACPlayback isVirtualDeviceInstalled]) {
             return @"Install the SonyBridge 96 kHz audio driver first, or turn off 96 kHz mode.";
@@ -210,7 +213,10 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
             [VirtualDeviceKeepAlive stop];
             return @"SonyBridge virtual audio device did not appear. Restart coreaudiod or reinstall the driver.";
         }
-        _previousOutputUID = DeviceUID(CurrentDefaultOutput());
+        if (CurrentDefaultOutput() != initialOutput || !(_previousOutputUID = DeviceUID(initialOutput))) {
+            [VirtualDeviceKeepAlive stop];
+            return @"Sound output changed while waiting for the driver.";
+        }
     }
 
     _selectedCodec = codec;
@@ -226,7 +232,6 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     __weak typeof(self) weakSelf = self;
     // The headset guard may move the default away from HFP during start.
     // Respect later output changes made by the user while A2DP negotiates.
-    __block AudioObjectID initialOutput = CurrentDefaultOutput();
     __block int pendingVolume = -1;
     session.prepareOutput = ^BOOL{
         typeof(self) self = weakSelf;
@@ -308,6 +313,8 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
         NSString *previousUID = self->_previousOutputUID;
         [self->_remoteControls stop];
         self->_remoteControls = nil;
+        if (self->_sessionOutput != kAudioObjectUnknown && !self.outputWasChanged && self.releasingOutput)
+            self.releasingOutput(self->_sessionOutput);
         self->_session = nil;
         self->_sessionOutput = kAudioObjectUnknown;
         self->_usingVirtualDevice = NO;
@@ -320,7 +327,7 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     _remoteControls = remoteControls;
     _session = session;
     [session start];
-    initialOutput = CurrentDefaultOutput();
+    if (!useVirtualDevice) initialOutput = CurrentDefaultOutput();
     return nil;
 }
 

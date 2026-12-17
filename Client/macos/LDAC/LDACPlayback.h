@@ -35,6 +35,8 @@ typedef NS_ENUM(NSInteger, SHCLDACQuality) {
     NS_SWIFT_NAME(nominalBitrate(for:sampleRate:));
 
 @property (nonatomic, copy, nullable) void (^statusChanged)(SHCLDACStatus status, double sampleRate, NSString * _Nullable error);
+@property (nonatomic, readonly) BOOL returningToSystem;
+@property (nonatomic, copy, nullable) void (^releasingOutput)(UInt32 output);
 @property (nonatomic, readonly) BOOL outputWasChanged;
 @property (nonatomic, readonly) double recentBitrate;
 @property (nonatomic, readonly, copy, nullable) NSString *activeCodecName;

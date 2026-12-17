@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Called (on the main queue) when the device's nominal sample rate changes in virtual device mode
 @property (nonatomic, copy, nullable) void (^sampleRateChangedHandler)(double rate);
 
+- (nullable instancetype)initWithClockUID:(NSString *)outputUID error:(NSString *_Nullable *_Nullable)error API_AVAILABLE(macos(14.2));
 - (nullable instancetype)initWithError:(NSString *_Nullable *_Nullable)error API_AVAILABLE(macos(14.2));
 // Fetch sound from the virtual device (does not open an input, needs no microphone permission). rate is the sample rate to
 // hand the sound out at; 0 means the device's current one

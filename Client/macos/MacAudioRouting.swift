@@ -15,6 +15,32 @@ final class MacAudioRouting {
         var restoreOnUnpin = true
     }
 
+    // An unpinned phone handoff must wait for fresh Mac playback, even if the
+    // headset still appears in Sound settings. Only reclaim our own fallback.
+    private var handoff: Fallback?
+
+    func cancelHandoff() { handoff = nil }
+
+    func rememberHandoff(from output: AudioDeviceID, headsetAddress: String) {
+        handoff = nil
+        var current = AudioDeviceID(kAudioObjectUnknown)
+        let selector = kAudioHardwarePropertyDefaultOutputDevice
+        guard read(selector, from: system, into: &current), current == output,
+              let speakers = devices().first(where: isBuiltInOutput),
+              current == speakers || setOutput(speakers, for: selector) else { return }
+        handoff = Fallback(headsetAddress: headsetAddress, speakers: speakers)
+    }
+
+    func restoreHandoff(headsetAddress: String) {
+        guard let handoff, handoff.headsetAddress == headsetAddress else { return }
+        let selector = kAudioHardwarePropertyDefaultOutputDevice
+        var current = AudioDeviceID(kAudioObjectUnknown)
+        guard read(selector, from: system, into: &current) else { return }
+        guard current == handoff.speakers else { cancelHandoff(); return }
+        guard let headset = devices().first(where: { isStereoOutput($0, address: headsetAddress) }) else { return }
+        if setOutput(headset, for: selector) { cancelHandoff() }
+    }
+
     private let system = AudioObjectID(kAudioObjectSystemObject)
     private var fallbacks: [AudioObjectPropertySelector: Fallback] = [:]
     private let outputChanges = [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice]
@@ -30,7 +56,16 @@ final class MacAudioRouting {
 
     func observeOutputChanges(_ onChange: @escaping () -> Void) {
         guard outputListener == nil else { return }
-        let listener: AudioObjectPropertyListenerBlock = { _, _ in onChange() }
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            if let self, let handoff = self.handoff {
+                var current = AudioDeviceID(kAudioObjectUnknown)
+                if self.read(kAudioHardwarePropertyDefaultOutputDevice, from: self.system, into: &current),
+                   current != kAudioObjectUnknown, current != handoff.speakers {
+                    self.cancelHandoff()
+                }
+            }
+            onChange()
+        }
         outputListener = listener
         for selector in outputChanges {
             var address = property(selector)
@@ -58,10 +93,14 @@ final class MacAudioRouting {
     // indicates the hands-free path (for example, a call in progress).
     func isMusicOutput(_ address: String) -> Bool {
         var output = AudioDeviceID(kAudioObjectUnknown)
+        return read(kAudioHardwarePropertyDefaultOutputDevice, from: system, into: &output)
+            && isStereoOutput(output, address: address)
+    }
+
+    private func isStereoOutput(_ output: AudioDeviceID, address: String) -> Bool {
         var transport: UInt32 = 0
         var rate: Float64 = 0
         guard !address.isEmpty,
-              read(kAudioHardwarePropertyDefaultOutputDevice, from: system, into: &output),
               isHeadsetOutput(output, address: normalized(address)),
               read(kAudioDevicePropertyTransportType, from: output, into: &transport),
               transport == kAudioDeviceTransportTypeBluetooth,

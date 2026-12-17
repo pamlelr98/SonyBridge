@@ -53,7 +53,13 @@ final class HeadphonesModel: ObservableObject {
 
     // A control reconnect is not a new physical session. Only a physical
     // disconnect or confirmed transfer of playback can rearm automatic audio.
-    private enum SmartState { case attempted, paused, away }
+    private enum SmartState {
+        case attempted, paused, away
+
+        func resetsOnDisconnect(active: Bool, transitioning: Bool, returning: Bool) -> Bool {
+            !active || (self == .attempted && !transitioning && !returning)
+        }
+    }
     @Published private var smartStates: [String: SmartState] = [:]
     @Published private(set) var smartAutoLDAC = false
     @Published private(set) var smartSession = false
@@ -229,7 +235,11 @@ final class HeadphonesModel: ObservableObject {
                 // The Bluetooth link comes up before the control service accepts RFCOMM.
                 self.scheduleDiscovery(after: 1.5, preferred: address)
             } else {
-                if !self.ldacEnabled || self.deviceMac != address || (self.smartSession && !self.ldacTransitioning && self.smartStates[address] == .attempted) {
+                if self.smartStates[address]?.resetsOnDisconnect(
+                    active: self.ldacEnabled && self.deviceMac == address,
+                    transitioning: self.ldacTransitioning, returning: self.ldacPlayback.returningToSystem
+                ) == true {
+                    if address == self.deviceMac { self.audioRouting.cancelHandoff() }
                     self.smartStates.removeValue(forKey: address)
                 }
                 self.manuallyDisconnected.remove(address)
@@ -237,6 +247,10 @@ final class HeadphonesModel: ObservableObject {
             }
         }
         DispatchQueue.main.async { [weak self] in self?.autoConnectIfAvailable() }
+        ldacPlayback.releasingOutput = { [weak self] output in
+            guard let self, self.smartSession, self.smartStates[self.deviceMac] == .away else { return }
+            self.audioRouting.rememberHandoff(from: output, headsetAddress: self.deviceMac)
+        }
         ldacPlayback.statusChanged = { [weak self] status, rate, error in
             self?.ldacStatusChanged(status, rate: rate, error: error)
         }
@@ -248,6 +262,7 @@ final class HeadphonesModel: ObservableObject {
     }
 
     func selectAudioOutput(_ output: MacAudioRouting.Output) {
+        audioRouting.cancelHandoff()
         if smartAutoLDAC && ldacEnabled { smartStates[deviceMac] = .paused }
         if ldacEnabled {
             stopLDAC { [weak self] in self?.applyAudioOutput(output) }
@@ -263,6 +278,7 @@ final class HeadphonesModel: ObservableObject {
 
     func setSmartAutoLDAC(_ enabled: Bool) {
         guard connected, !deviceMac.isEmpty, enabled != smartAutoLDAC else { return }
+        audioRouting.cancelHandoff()
         smartAutoLDAC = enabled
         UserDefaults.standard.set(enabled, forKey: smartPreferenceKey)
         smartStates.removeValue(forKey: deviceMac)
@@ -281,8 +297,9 @@ final class HeadphonesModel: ObservableObject {
             if smartStates[deviceMac] != .attempted { smartStates[deviceMac] = .away }
             return
         }
-        guard smartStates[deviceMac] != .attempted, mac.playback, canToggleLDAC,
-              audioRouting.isMusicOutput(deviceMac) else { return }
+        guard smartStates[deviceMac] != .attempted, mac.playback, canToggleLDAC else { return }
+        if smartStates[deviceMac] == .away { audioRouting.restoreHandoff(headsetAddress: deviceMac) }
+        guard audioRouting.isMusicOutput(deviceMac) else { return }
         // Consume before opening A2DP. The takeover may itself cause Bluetooth
         // events, output changes and new status reads, including synchronous failure.
         smartStates[deviceMac] = .attempted
@@ -300,6 +317,7 @@ final class HeadphonesModel: ObservableObject {
     }
 
     private func startAudio(automatic: Bool) {
+        audioRouting.cancelHandoff()
         smartSession = automatic
         virtualDriverInstalled = LDACPlayback.isVirtualDeviceInstalled()
         let useDriver = virtualDriverInstalled && useVirtualDriver
@@ -626,9 +644,8 @@ final class HeadphonesModel: ObservableObject {
         multipointDiagnostics = bridge.multipointDiagnostics
 
         if ldacEnabled {
-            let switchedElsewhere = playbackPinnedElsewhere ||
-                (hasPlaybackPinState && playbackDevice?.isThisMac == false && thisMac != nil)
-            if switchedElsewhere || (smartSession && playbackDevice?.isThisMac == false && thisMac != nil) {
+            let otherSourceActive = playbackDevice?.isThisMac == false && thisMac != nil
+            if otherSourceActive && (hasPlaybackPinState || smartSession) {
                 if smartSession && ldacState != .stopping { smartStates[deviceMac] = .away }
                 stopLDAC(restoringHeadsetOutput: false)
             }

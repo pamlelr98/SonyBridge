@@ -3,6 +3,16 @@ import Foundation
 // Drive the same output-change callback as Core Audio without depending on hardware.
 final class MacAudioRouting {
     struct Output: Equatable { let name: String }
+    private var pendingHandoff = false
+    func rememberHandoff(from output: UInt32, headsetAddress: String) {
+        pendingHandoff = true
+        Self.musicOutput = false
+    }
+    func cancelHandoff() { pendingHandoff = false }
+    func restoreHandoff(headsetAddress: String) {
+        if pendingHandoff { Self.musicOutput = true }
+        cancelHandoff()
+    }
     static var musicOutput = false
     func isMusicOutput(_ address: String) -> Bool { Self.musicOutput }
     static var outputChanged: (() -> Void)?
@@ -62,7 +72,7 @@ struct AutoConnectTests {
                 precondition(audioStarts() == 1, "Takeover opened another session")
                 setPlaybackSource(2)
                 model.refreshMultipoint()
-                precondition(!model.ldacEnabled, "Release audio to phone")
+                precondition(!model.ldacEnabled && !MacAudioRouting.musicOutput, "Release audio to phone")
                 setPlaybackSource(1)
                 model.refreshMultipoint()
                 precondition(audioStarts() == 2, "Confirmed Mac playback should resume")
@@ -74,6 +84,19 @@ struct AutoConnectTests {
                 model.setSmartAutoLDAC(true)
                 model.refreshMultipoint()
                 precondition(!model.ldacEnabled && audioStarts() == 3, "Automatic failures must not loop")
+                model.setSmartAutoLDAC(false)
+                model.setSmartAutoLDAC(true)
+                precondition(model.ldacEnabled && audioStarts() == 4)
+                failStreamingSession(address)
+                model.refreshMultipoint()
+                precondition(!model.ldacEnabled && audioStarts() == 4, "Engine handback rearmed takeover")
+                model.setSmartAutoLDAC(false)
+                model.setSmartAutoLDAC(true)
+                simulateOutputChange(true)
+                MacAudioRouting.outputChanged?()
+                simulateOutputChange(false)
+                model.refreshMultipoint()
+                precondition(!model.ldacEnabled && audioStarts() == 5, "External output change was undone")
                 model.disconnect()
                 setConnectedHeadsets([other])
                 emitBluetoothChange(other, true)

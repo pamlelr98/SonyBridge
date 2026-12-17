@@ -85,11 +85,23 @@ int controlAttempts(void) { return attempts; }
 @end
 
 @implementation LDACPlayback
-- (BOOL)outputWasChanged { return NO; }
+static __weak LDACPlayback *playing;
+static BOOL returning, changedOutput;
+void failStreamingSession(NSString *address) {
+    returning = YES;
+    emitBluetoothChange(address, NO);
+    emitBluetoothChange(address, YES);
+    playing.statusChanged(SHCLDACStatusOff, 0, @"Stalled");
+    returning = NO;
+}
+void simulateOutputChange(BOOL changed) { changedOutput = changed; }
+- (BOOL)returningToSystem { return returning; }
+- (BOOL)outputWasChanged { return changedOutput; }
 + (BOOL)isSupported { return YES; }
 - (NSString *)startForAddress:(NSString *)address codec:(SHCAudioCodec)codec automatic:(BOOL)automatic quality:(SHCLDACQuality)quality
              useVirtualDevice:(BOOL)useVirtualDevice desiredSampleRate:(double)rate {
     NSCAssert(automatic && codec == SHCAudioCodecLDAC && quality == SHCLDACQualityAdaptive, @"Smart mode must only negotiate LDAC");
+    playing = self;
     starts++;
     if (audioFailure) { audioFailure = NO; return @"No LDAC"; }
     self.statusChanged(SHCLDACStatusPlaying, 48000, nil);
@@ -98,7 +110,10 @@ int controlAttempts(void) { return attempts; }
 - (NSString *)activeCodecName { return @"LDAC"; }
 - (int)activeBitsPerSample { return 24; }
 - (NSArray *)supportedCodecs { return @[@(SHCAudioCodecLDAC)]; }
-- (void)stopRestoringHeadsetOutput:(BOOL)restore { self.statusChanged(SHCLDACStatusOff, 0, nil); }
+- (void)stopRestoringHeadsetOutput:(BOOL)restore {
+    if (!restore && !changedOutput && self.releasingOutput) self.releasingOutput(1);
+    self.statusChanged(SHCLDACStatusOff, 0, nil);
+}
 + (BOOL)isVirtualDeviceInstalled { return NO; }
 @end
 

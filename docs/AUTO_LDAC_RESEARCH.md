@@ -1,5 +1,7 @@
 # Tự bật LDAC trên SonyBridge với WF-1000XM5
 
+Ghi chú trước khi triển khai Smart Auto LDAC. Quyết định hiện hành được ghi trong [ADR 0001](adr/0001-use-a-core-audio-process-tap-for-ldac.md).
+
 Đối chiếu mã SonyBridge tại `e7005d6` với tài liệu của Sony và Apple. Đây là phân tích mã và tài liệu. Các con số đo trên tai nghe khác trong chú thích của mã nguồn không phải kết quả đo trên WF-1000XM5.
 
 ## Khi nào tai nghe nhận LDAC?

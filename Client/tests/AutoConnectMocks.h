@@ -11,3 +11,5 @@ void setPlaybackSource(int source);
 int audioStarts(void);
 void failNextAudioStart(void);
 void failNextSourceRead(void);
+void failStreamingSession(NSString * _Nonnull address);
+void simulateOutputChange(BOOL changed);

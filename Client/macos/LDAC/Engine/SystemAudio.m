@@ -89,6 +89,15 @@ static NSString *StatusText(OSStatus status) {
 }
 
 - (instancetype)initWithError:(NSString **)error {
+    NSString *uid = [self defaultOutputUID];
+    if (!uid) {
+        if (error) *error = @"Cannot read the default output device";
+        return nil;
+    }
+    return [self initWithClockUID:uid error:error];
+}
+
+- (instancetype)initWithClockUID:(NSString *)outputUID error:(NSString **)error {
     if (!(self = [super init])) return nil;
     CATapDescription *description = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:@[]];
     description.name = @"SonyBridge Audio";
@@ -112,12 +121,6 @@ static NSString *StatusText(OSStatus status) {
         return nil;
     }
 
-    NSString *outputUID = [self defaultOutputUID];
-    if (!outputUID) {
-        if (error) *error = @"Cannot read the default output device";
-        [self stop];
-        return nil;
-    }
     // Put the tap into a private aggregate device clocked by the default output device, and read data from its input
     NSDictionary *aggregate = @{
         @kAudioAggregateDeviceNameKey: @"SonyBridge System Audio",

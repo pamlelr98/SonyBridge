@@ -346,22 +346,24 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
 
 #pragma mark Connecting and grabbing the signaling channel
 
+- (BOOL)returningToSystem { return _stopping && !_endedByPeer; }
+
 - (void)start {
     _wasConnected = _device.isConnected;
     // A passive session did not bring the link up; when it ends, the headphones stay connected to macOS
     if (_waitForLink) _wasConnected = YES;
     BBLog(@"Target: %@ [%@], paired=%d, currently connected=%d", _device.name, _device.addressString, _device.isPaired, _wasConnected);
     BBLog(@"Headphones: %@", A2DPDeviceIdentity(_device));
-    // Guard the default device first, then build the tap: the tap's aggregate device uses the default output at that moment
-    // as its clock source, and that must not be the headphones' call device
+    // Establish a silent capture route before moving the headset off native A2DP.
     _audioGuard = [[HeadsetAudioGuard alloc] initWithAddress:_device.addressString];
     _audioGuard.logHandler = ^(NSString *message) { BBLog(@"%@", message); };
-    [_audioGuard start];
     NSString *error = nil;
     if (_useVirtualDevice) {
         _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID sampleRate:0 error:&error];
     } else if (@available(macOS 14.2, *)) {
-        _systemAudio = [[SystemAudioSource alloc] initWithError:&error];
+        NSString *clock = [_audioGuard captureClockUID];
+        if (clock) _systemAudio = [[SystemAudioSource alloc] initWithClockUID:clock error:&error];
+        else error = @"No safe audio clock is available.";
     } else {
         error = @"System audio capture requires macOS 14.2 or later.";
     }
@@ -369,6 +371,15 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
         [self stopWithReason:error exitCode:7];
         return;
     }
+    if (_useVirtualDevice && _prepareOutput && !_prepareOutput()) {
+        [self stopWithReason:@"Virtual output unavailable or output changed" exitCode:7];
+        return;
+    }
+    if (!_useVirtualDevice && ![_systemAudio start:&error]) {
+        [self stopWithReason:error exitCode:7];
+        return;
+    }
+    [_audioGuard start];
     BBLog(@"System audio source: %@", _systemAudio.formatDescription);
     [self watchSampleRate];
     __weak typeof(self) weakSelf = self;
@@ -2312,7 +2323,7 @@ static const double kQuietPollInterval = 0.02;
     }
     [_streamer pause];
     [_streamer logTotals];
-    [_systemAudio stop];
+    if (_useVirtualDevice) [_systemAudio stop];
     if (_signal && _chosen && _state >= SourceStateConfigured) {
         _pendingReply = nil;
         uint8_t request = (uint8_t)(_chosen.seid << 2);
@@ -2387,6 +2398,7 @@ static const double kQuietPollInterval = 0.02;
         [self->_handsfreeSession invalidate];
         [self->_avrcpSession invalidate];
         [self->_audioGuard restoreDefaultsForHeadset:self->_restoreHeadsetAudio];
+        if (!self->_useVirtualDevice) [self->_systemAudio stop];
         if (termination) termination(code);
     });
 }

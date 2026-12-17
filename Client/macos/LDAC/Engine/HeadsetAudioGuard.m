@@ -128,6 +128,12 @@ static BOOL HasStreams(AudioObjectID device, AudioObjectPropertyScope scope) {
     }
 }
 
+- (NSString *)captureClockUID {
+    AudioObjectID output = [self currentDefault:kAudioHardwarePropertyDefaultOutputDevice];
+    if ([self isHeadsetDevice:output]) output = [self fallbackFor:kAudioHardwarePropertyDefaultOutputDevice];
+    return output == kAudioObjectUnknown ? nil : DeviceString(output, kAudioDevicePropertyDeviceUID);
+}
+
 - (void)start {
     if (_running) return;
     _running = YES;

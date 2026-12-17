@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // address: Bluetooth address, separated by either "-" or ":"
 - (instancetype)initWithAddress:(NSString *)address;
+- (nullable NSString *)captureClockUID;
 - (void)start;
 - (void)stop;
 - (void)restoreDefaultsForHeadset:(BOOL)restoreOutput;
