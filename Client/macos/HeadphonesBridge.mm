@@ -4,6 +4,7 @@
 //
 
 #import "HeadphonesBridge.h"
+#import "SonyHeadsetName.h"
 #import <IOBluetoothUI/IOBluetoothUI.h>
 #import <IOBluetooth/IOBluetooth.h>
 
@@ -49,6 +50,9 @@ static NSString *SHCNormalizedAddress(NSString *address) {
     // All device I/O runs on this serial queue. Bluetooth commands are stateful, and serializing reads with
     // writes also prevents a slow capability probe from racing a user action or dynamic refresh.
     dispatch_queue_t _cmdQueue;
+    IOBluetoothUserNotification *_connectToken;
+    NSMutableDictionary<NSString *, IOBluetoothUserNotification *> *_disconnectTokens;
+    void (^_bluetoothChanged)(NSString *, BOOL);
 }
 
 - (instancetype)init {
@@ -199,16 +203,65 @@ static BOOL SHCLooksLikeSonyHeadset(NSString *name) {
     return NO;
 }
 
-- (void)scanAndConnectWithCompletion:(void (^)(BOOL, NSString * _Nullable))completion {
-    // Prefer the already system-connected Sony headset (Sony-app "My Device" behaviour) and skip the
-    // native picker, which shows a confusing empty list when nothing is connected.
-    IOBluetoothDevice *device = nil;
+static IOBluetoothDevice *connectedSonyHeadset() {
     for (IOBluetoothDevice *paired in [IOBluetoothDevice pairedDevices]) {
-        if ([paired isConnected] && SHCLooksLikeSonyHeadset([paired name])) {
-            device = paired;
-            break;
-        }
+        if (SHCLooksLikeSonyHeadset(paired.name) && paired.isConnected) return paired;
     }
+    return nil;
+}
+
+- (void)observeBluetoothChanges:(void (^)(NSString *, BOOL))handler {
+    [self stopObservingBluetooth];
+    _bluetoothChanged = [handler copy];
+    _disconnectTokens = [NSMutableDictionary dictionary];
+    _connectToken = [IOBluetoothDevice registerForConnectNotifications:self
+                                                             selector:@selector(bluetoothConnected:device:)];
+}
+
+- (void)stopObservingBluetooth {
+    _bluetoothChanged = nil;
+    [_connectToken unregister];
+    _connectToken = nil;
+    for (IOBluetoothUserNotification *token in _disconnectTokens.allValues) [token unregister];
+    _disconnectTokens = nil;
+}
+
+- (void)bluetoothConnected:(IOBluetoothUserNotification *)token device:(IOBluetoothDevice *)device {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (token != self->_connectToken || !self->_bluetoothChanged || !device.addressString.length) return;
+        // The name can still be unavailable when the link first comes up.
+        if (!device.name.length || SHCAutoConnectName(device.name)) {
+            self->_bluetoothChanged(device.addressString, YES);
+        }
+    });
+}
+
+- (void)bluetoothDisconnected:(IOBluetoothUserNotification *)token device:(IOBluetoothDevice *)device {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *address = device.addressString;
+        if (!address.length || self->_disconnectTokens[address] != token) return;
+        [self->_disconnectTokens removeObjectForKey:address];
+        [token unregister];
+        if (self->_bluetoothChanged) self->_bluetoothChanged(address, NO);
+    });
+}
+
+- (NSArray<NSString *> *)connectedSonyAddresses {
+    NSMutableArray *addresses = [NSMutableArray array];
+    for (IOBluetoothDevice *device in [IOBluetoothDevice pairedDevices]) {
+        NSString *address = device.addressString;
+        if (!address.length || !SHCAutoConnectName(device.name) || !device.isConnected) continue;
+        if (_disconnectTokens && !_disconnectTokens[address]) {
+            _disconnectTokens[address] = [device registerForDisconnectNotification:self
+                                                                          selector:@selector(bluetoothDisconnected:device:)];
+        }
+        [addresses addObject:address];
+    }
+    return addresses;
+}
+
+- (void)scanAndConnectWithCompletion:(void (^)(BOOL, NSString * _Nullable))completion {
+    IOBluetoothDevice *device = connectedSonyHeadset();
     // BLE/audio-only headsets (e.g. ULT WEAR) report isConnected == NO; fall back to any paired Sony headset.
     if (!device) {
         for (IOBluetoothDevice *paired in [IOBluetoothDevice pairedDevices]) {
@@ -234,10 +287,10 @@ static BOOL SHCLooksLikeSonyHeadset(NSString *name) {
         return;
     }
 
-    [self connectToDevice:device completion:completion];
+    [self connectToDevice:device timeout:8 completion:completion];
 }
 
-- (void)connectToAddress:(NSString *)address completion:(void (^)(BOOL, NSString * _Nullable))completion {
+- (void)connectToAddress:(NSString *)address timeout:(NSTimeInterval)timeout completion:(void (^)(BOOL, NSString * _Nullable))completion {
     // Drain reads from the old RFCOMM channel before reusing the connector on the main thread.
     dispatch_async(_cmdQueue, ^{
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -248,12 +301,12 @@ static BOOL SHCLooksLikeSonyHeadset(NSString *name) {
             }
             // The drained commands may have advanced the packet sequence while the channel was down.
             self->_bt->disconnect();
-            [self connectToDevice:device completion:completion];
+            [self connectToDevice:device timeout:timeout completion:completion];
         });
     });
 }
 
-- (void)connectToDevice:(IOBluetoothDevice *)device completion:(void (^)(BOOL, NSString * _Nullable))completion {
+- (void)connectToDevice:(IOBluetoothDevice *)device timeout:(NSTimeInterval)timeout completion:(void (^)(BOOL, NSString * _Nullable))completion {
     // A device without an address string would hand std::string a null char* below (undefined
     // behaviour); getConnectedDevices() applies the same guard.
     NSString *address = [device addressString];
@@ -271,10 +324,9 @@ static BOOL SHCLooksLikeSonyHeadset(NSString *name) {
 
     // A real RFCOMM open (SDP + link setup, sometimes with encryption renegotiation) can take a few
     // seconds; pump the run loop until it lands or we give up.
-    int timeout = 80;
-    while (!_bt->isConnected() && timeout >= 0) {
+    const NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + timeout;
+    while (!_bt->isConnected() && NSProcessInfo.processInfo.systemUptime < deadline) {
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-        timeout--;
     }
 
     if (!_bt->isConnected()) {

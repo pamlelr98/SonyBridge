@@ -79,11 +79,16 @@ typedef NS_ENUM(NSInteger, SHCAmbientMode) {
 @property (nonatomic, readonly) BOOL multipointEnabled;
 @property (nonatomic, copy, readonly) NSString *multipointDiagnostics; // hex log of the last multipoint reads
 
+// Paired Sony headsets currently connected to macOS. Notifications arrive on main.
+@property (nonatomic, readonly, copy) NSArray<NSString *> *connectedSonyAddresses;
+- (void)observeBluetoothChanges:(void (^)(NSString *address, BOOL connected))handler;
+- (void)stopObservingBluetooth;
+
 // Runs the native Bluetooth device picker (modal, main thread) and connects to the chosen device.
 // completion is called on the main thread.
 - (void)scanAndConnectWithCompletion:(void (^)(BOOL ok, NSString * _Nullable error))completion;
-- (void)connectToAddress:(NSString *)address completion:(void (^)(BOOL ok, NSString * _Nullable error))completion
-    NS_SWIFT_NAME(connect(address:completion:));
+- (void)connectToAddress:(NSString *)address timeout:(NSTimeInterval)timeout completion:(void (^)(BOOL ok, NSString * _Nullable error))completion
+    NS_SWIFT_NAME(connect(address:timeout:completion:));
 
 - (void)disconnect;
 

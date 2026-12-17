@@ -27,7 +27,11 @@ import SwiftUI
     }
 
     @objc static func finishAudioBeforeTermination() -> Bool {
-        guard let model = instance?.model, model.ldacEnabled else { return false }
+        guard let model = instance?.model else { return false }
+        guard model.ldacEnabled else {
+            model.finishAudioBeforeTermination {}
+            return false
+        }
         model.finishAudioBeforeTermination {
             DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) }
         }

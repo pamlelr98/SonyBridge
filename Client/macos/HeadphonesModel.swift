@@ -171,6 +171,9 @@ final class HeadphonesModel: ObservableObject {
         playbackPinned && playbackDevice?.isThisMac == false && thisMac != nil
     }
 
+    private var retryTimer: Timer?
+    private var manuallyDisconnected = Set<String>()
+    private var retryAfter: [String: TimeInterval] = [:]
     private var pollTimer: Timer?
     private var dynamicTimer: Timer?
     private var ldacBitrateTimer: Timer?
@@ -190,7 +193,21 @@ final class HeadphonesModel: ObservableObject {
     private var s2cAutoDisablePending = false
 
     private init() {
-        audioRouting.observeOutputChanges { [weak self] in self?.refreshAudioOutputs() }
+        audioRouting.observeOutputChanges { [weak self] in
+            self?.refreshAudioOutputs()
+            self?.scheduleDiscovery(after: 1.5)
+        }
+        bridge.observeBluetoothChanges { [weak self] address, connected in
+            guard let self, !self.terminating else { return }
+            if connected {
+                // The Bluetooth link comes up before the control service accepts RFCOMM.
+                self.scheduleDiscovery(after: 1.5, preferred: address)
+            } else {
+                self.manuallyDisconnected.remove(address)
+                self.retryAfter.removeValue(forKey: address)
+            }
+        }
+        DispatchQueue.main.async { [weak self] in self?.autoConnectIfAvailable() }
         ldacPlayback.statusChanged = { [weak self] status, rate, error in
             self?.ldacStatusChanged(status, rate: rate, error: error)
         }
@@ -302,6 +319,8 @@ final class HeadphonesModel: ObservableObject {
 
     func finishAudioBeforeTermination(completion: @escaping () -> Void) {
         terminating = true
+        retryTimer?.invalidate()
+        bridge.stopObservingBluetooth()
         stopLDAC(completion: completion)
     }
 
@@ -359,30 +378,97 @@ final class HeadphonesModel: ObservableObject {
         }
     }
 
+    // No idle scan. Retry only when a device is still settling or a recent
+    // control connection failed. Core Audio changes provide a second signal.
+    private func scheduleDiscovery(after delay: TimeInterval, preferred: String? = nil) {
+        guard !terminating, !connected, !connecting, !ldacEnabled else { return }
+        if preferred == nil, let timer = retryTimer, timer.isValid, timer.fireDate.timeIntervalSinceNow <= delay { return }
+        retryTimer?.invalidate()
+        retryTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            // Foundation keeps a one-shot timer valid until its callback returns.
+            // Clear it first so discovery can schedule another attempt.
+            self?.retryTimer = nil
+            self?.autoConnectIfAvailable(preferred: preferred)
+        }
+    }
+
+    private func autoConnectIfAvailable(preferred: String? = nil) {
+        guard !terminating, !connected, !connecting, !ldacEnabled, !reconnectingHeadsetControls else { return }
+        let addresses = bridge.connectedSonyAddresses
+        // Reconcile missed disconnects (for example if notification registration failed).
+        manuallyDisconnected.formIntersection(addresses)
+        retryAfter = retryAfter.filter { addresses.contains($0.key) }
+        if let preferred, !addresses.contains(preferred) {
+            scheduleDiscovery(after: 2)
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let eligible = addresses.filter { !manuallyDisconnected.contains($0) }
+        let ready = eligible.filter { (retryAfter[$0] ?? 0) <= now }
+        guard let address = preferred.flatMap({ ready.contains($0) ? $0 : nil }) ?? ready.first else {
+            if let next = eligible.compactMap({ retryAfter[$0] }).min() {
+                scheduleDiscovery(after: next - now)
+            }
+            return
+        }
+        let firstAttempt = retryAfter[address] == nil
+        retryAfter[address] = now + 30
+        beginConnection(address: address, firstAttempt: firstAttempt)
+    }
+
     func connect() {
-        guard !terminating && !reconnectingHeadsetControls else { return }
+        guard !terminating, !connecting, !connected, !reconnectingHeadsetControls else { return }
         if ldacEnabled {
             stopLDAC { [weak self] in self?.connect() }
             return
         }
+        beginConnection(address: nil)
+    }
+
+    private func beginConnection(address: String?, firstAttempt: Bool = false) {
+        retryTimer?.invalidate()
         connecting = true
         errorMessage = nil
         ldacErrorMessage = nil
-        // Defer so SwiftUI can render the "Connecting…" state before the modal picker blocks the main thread.
-        DispatchQueue.main.async {
-            self.bridge.scanAndConnect { ok, error in
-                self.connecting = false
-                if ok {
-                    self.s2cAutoDisablePending = true
-                    self.syncFromBridge()
-                    self.startWatchingConnection()
-                    self.refreshStatus()
-                    self.startDynamicPolling()
-                } else if let error = error {
-                    self.errorMessage = error
+        if let address {
+            let deadline = retryAfter[address]
+            bridge.connect(address: address, timeout: firstAttempt ? 2 : 8) { [weak self] ok, error in
+                guard let self else { return }
+                self.connectionFinished(ok, error)
+                guard !ok else { return }
+                // Allow one prompt retry per physical link. Keep the normal cooldown
+                // for persistent failures and channels that opened but dropped again.
+                if firstAttempt && self.retryAfter[address] == deadline {
+                    self.retryAfter[address] = ProcessInfo.processInfo.systemUptime + 1
+                }
+                self.scheduleDiscovery(after: 1)
+            }
+        } else {
+            // Let SwiftUI render before the manual picker blocks the main thread.
+            DispatchQueue.main.async {
+                guard !self.terminating else { return }
+                self.bridge.scanAndConnect { ok, error in
+                    self.connectionFinished(ok, error)
+                    // A Bluetooth event may have arrived while the picker was open.
+                    if !ok { self.scheduleDiscovery(after: 1.5) }
                 }
             }
         }
+    }
+
+    private func connectionFinished(_ ok: Bool, _ error: String?) {
+        connecting = false
+        guard !terminating else { return }
+        guard ok else {
+            errorMessage = error
+            return
+        }
+        if let address = bridge.deviceMac { manuallyDisconnected.remove(address) }
+        s2cAutoDisablePending = true
+        syncFromBridge()
+        startWatchingConnection()
+        refreshStatus()
+        startDynamicPolling()
     }
 
     func refreshStatus() {
@@ -617,6 +703,8 @@ final class HeadphonesModel: ObservableObject {
 
     func disconnect() {
         guard !headsetControlsUnavailable else { return }
+        // Manual picker connections also need a physical disconnect observer.
+        if bridge.connectedSonyAddresses.contains(deviceMac) { manuallyDisconnected.insert(deviceMac) }
         stopLDAC()
         stopWatchingConnection()
         stopDynamicPolling()
@@ -635,7 +723,7 @@ final class HeadphonesModel: ObservableObject {
         stopWatchingConnection()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
-            if self.connected && !self.bridge.connected {
+            if !self.bridge.connected {
                 if self.ldacTransitioning || self.reconnectingHeadsetControls { return }
                 if self.ldacEnabled && self.ldacControlReconnectAttempts < 2 {
                     self.reconnectHeadsetControls()
@@ -650,6 +738,7 @@ final class HeadphonesModel: ObservableObject {
                 // linger with Fix/Switch enabled.
                 self.bridge.disconnect()
                 self.syncMultipointFromBridge()
+                self.scheduleDiscovery(after: 1.5)
             }
         }
     }
@@ -657,7 +746,7 @@ final class HeadphonesModel: ObservableObject {
     private func reconnectHeadsetControls() {
         ldacControlReconnectAttempts += 1
         reconnectingHeadsetControls = true
-        bridge.connect(address: deviceMac) { [weak self] ok, _ in
+        bridge.connect(address: deviceMac, timeout: 8) { [weak self] ok, _ in
             guard let self else { return }
             self.reconnectingHeadsetControls = false
             if ok && self.connected {

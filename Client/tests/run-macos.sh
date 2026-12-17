@@ -79,3 +79,14 @@ clang -fobjc-arc -mmacosx-version-min=12 \
     -o "$ldac_tests_binary"
 
 "$ldac_tests_binary"
+
+auto_dir=$(mktemp -d "${TMPDIR:-/tmp}/sonybridge-auto.XXXXXX")
+trap 'rm -rf "$auto_dir"' EXIT
+clang -fobjc-arc -c "$client_dir/tests/AutoConnectMocks.m" -o "$auto_dir/mocks.o"
+swiftc -import-objc-header "$client_dir/tests/AutoConnectMocks.h" \
+    "$client_dir/macos/HeadphonesModel.swift" "$client_dir/tests/AutoConnectTests.swift" \
+    "$auto_dir/mocks.o" -o "$auto_dir/auto-connect"
+"$auto_dir/auto-connect"
+for scenario in manual late missed; do
+    "$auto_dir/auto-connect" "$scenario"
+done
