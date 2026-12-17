@@ -1441,8 +1441,6 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
 
 #pragma mark Choosing codec and sample rate
 
-#pragma mark Choosing codec and sample rate
-
 - (double)captureDeviceRate {
     return _useVirtualDevice ? _systemAudio.deviceSampleRate : _systemAudio.sampleRate;
 }
@@ -1989,7 +1987,7 @@ static const double kQuietPollInterval = 0.02;
     [_streamer pause];
     [_streamer logTotals];
     _streamer = nil;
-    [_systemAudio stop];
+    if (_useVirtualDevice) [_systemAudio stop];
     _state = SourceStateSignalReady;
     _mediaRetries = 0;
     if (_media) {
@@ -2243,15 +2241,12 @@ static const double kQuietPollInterval = 0.02;
 // rate is what the virtual device's sound is handed out at (0: the device's current rate); a process tap always follows its
 // output device
 - (BOOL)replaceCaptureSourceAtRate:(double)rate {
+    // Keep the muted tap running throughout stall recovery and renegotiation.
+    // Its clock is fixed. Only the virtual device has a configurable source rate.
+    if (!_useVirtualDevice) return _systemAudio != nil;
     [_systemAudio stop];
     NSString *error = nil;
-    if (_useVirtualDevice) {
-        _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID sampleRate:rate error:&error];
-    } else if (@available(macOS 14.2, *)) {
-        _systemAudio = [[SystemAudioSource alloc] initWithError:&error];
-    } else {
-        error = @"System audio capture requires macOS 14.2 or later.";
-    }
+    _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID sampleRate:rate error:&error];
     if (!_systemAudio) {
         [self stopWithReason:error exitCode:7];
         return NO;
@@ -2268,7 +2263,7 @@ static const double kQuietPollInterval = 0.02;
     [_streamer pause];
     [_streamer logTotals];
     _streamer = nil;
-    [_systemAudio stop];
+    if (_useVirtualDevice) [_systemAudio stop];
     _media.closedHandler = nil;
     BOOL streaming = _state == SourceStateStreaming;
     _state = SourceStateSignalReady;
@@ -2284,7 +2279,7 @@ static const double kQuietPollInterval = 0.02;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
                 self->_commandInFlight = NO;
                 if (self->_stopping) return;
-                // The capture source is stopped. Rebuild it at the current device sample rate.
+                // Refresh the virtual source at the current device sample rate.
                 if (@available(macOS 14.2, *)) {
                     if (![self replaceCaptureSource]) return;
                 }

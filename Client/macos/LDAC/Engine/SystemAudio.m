@@ -88,15 +88,6 @@ static NSString *StatusText(OSStatus status) {
     _Atomic size_t _chunkFrames;
 }
 
-- (instancetype)initWithError:(NSString **)error {
-    NSString *uid = [self defaultOutputUID];
-    if (!uid) {
-        if (error) *error = @"Cannot read the default output device";
-        return nil;
-    }
-    return [self initWithClockUID:uid error:error];
-}
-
 - (instancetype)initWithClockUID:(NSString *)outputUID error:(NSString **)error {
     if (!(self = [super init])) return nil;
     CATapDescription *description = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:@[]];
@@ -215,18 +206,6 @@ static NSString *StatusText(OSStatus status) {
     _capacity = (size_t)(_format.mSampleRate * kRingSeconds);
     _ring = calloc(_capacity * 2, sizeof(float));
     return self;
-}
-
-- (NSString *)defaultOutputUID {
-    AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-    AudioObjectID device = kAudioObjectUnknown;
-    UInt32 size = sizeof(device);
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device) != noErr) return nil;
-    address.mSelector = kAudioDevicePropertyDeviceUID;
-    CFStringRef uid = NULL;
-    size = sizeof(uid);
-    if (AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &uid) != noErr || !uid) return nil;
-    return (__bridge_transfer NSString *)uid;
 }
 
 - (double)sampleRate {
