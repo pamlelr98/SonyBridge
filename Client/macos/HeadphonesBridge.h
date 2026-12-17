@@ -123,7 +123,7 @@ typedef NS_ENUM(NSInteger, SHCAmbientMode) {
 - (void)refreshDynamicWithCompletion:(void (^)(void))completion;
 
 // Re-reads the paired-device list, pinned state and multipoint switch (GETs only); completion on main.
-- (void)refreshMultipointWithCompletion:(void (^)(void))completion;
+- (void)refreshMultipointWithCompletion:(void (^)(BOOL fresh))completion;
 
 // Moves playback to a connected device (address from pairedDevices). With fix=YES it is Sound Connect's
 // "Switch playback device and fix": unfix if fixed, switch (skipped if it already plays), then fix -

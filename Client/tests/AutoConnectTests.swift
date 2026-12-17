@@ -3,6 +3,8 @@ import Foundation
 // Drive the same output-change callback as Core Audio without depending on hardware.
 final class MacAudioRouting {
     struct Output: Equatable { let name: String }
+    static var musicOutput = false
+    func isMusicOutput(_ address: String) -> Bool { Self.musicOutput }
     static var outputChanged: (() -> Void)?
     func observeOutputChanges(_ handler: @escaping () -> Void) { Self.outputChanged = handler }
     func availableOutputs() -> [Output] { [] }
@@ -30,6 +32,58 @@ struct AutoConnectTests {
             setConnectedHeadsets([])
             wait(0.1)
             switch scenario {
+            case "smart":
+                UserDefaults.standard.removeObject(forKey: "SmartAutoLDAC.01:02:03:04:05:06")
+                setConnectedHeadsets([address])
+                emitBluetoothChange(address, true)
+                wait(1.8)
+                precondition(model.connected && !model.smartAutoLDAC)
+                model.setSmartAutoLDAC(true)
+                defer { model.setSmartAutoLDAC(false) }
+                model.refreshMultipoint()
+                precondition(audioStarts() == 0, "Unknown playback source")
+                setPlaybackSource(2)
+                MacAudioRouting.musicOutput = true
+                model.refreshMultipoint()
+                precondition(audioStarts() == 0, "Do not steal the phone's playback")
+                MacAudioRouting.musicOutput = false
+                setPlaybackSource(1)
+                model.refreshMultipoint()
+                precondition(audioStarts() == 0, "Wrong Mac output")
+                MacAudioRouting.musicOutput = true
+                failNextSourceRead()
+                model.refreshMultipoint()
+                precondition(audioStarts() == 0, "Stale playback status")
+                model.refreshMultipoint()
+                precondition(model.ldacEnabled && audioStarts() == 1)
+                emitBluetoothChange(address, false)
+                emitBluetoothChange(address, true)
+                model.refreshMultipoint()
+                precondition(audioStarts() == 1, "Takeover opened another session")
+                setPlaybackSource(2)
+                model.refreshMultipoint()
+                precondition(!model.ldacEnabled, "Release audio to phone")
+                setPlaybackSource(1)
+                model.refreshMultipoint()
+                precondition(audioStarts() == 2, "Confirmed Mac playback should resume")
+                model.toggleLDAC()
+                model.refreshMultipoint()
+                precondition(!model.ldacEnabled && audioStarts() == 2, "Manual stop was undone")
+                model.setSmartAutoLDAC(false)
+                failNextAudioStart()
+                model.setSmartAutoLDAC(true)
+                model.refreshMultipoint()
+                precondition(!model.ldacEnabled && audioStarts() == 3, "Automatic failures must not loop")
+                model.disconnect()
+                setConnectedHeadsets([other])
+                emitBluetoothChange(other, true)
+                wait(1.8)
+                precondition(!model.smartAutoLDAC, "Opt-in leaked to a different headset")
+                model.disconnect()
+                setConnectedHeadsets([address])
+                emitBluetoothChange(address, true)
+                wait(1.8)
+                precondition(model.smartAutoLDAC, "Headset preference was lost")
             case "manual":
                 setConnectedHeadsets([address])
                 emitBluetoothChange(address, true)

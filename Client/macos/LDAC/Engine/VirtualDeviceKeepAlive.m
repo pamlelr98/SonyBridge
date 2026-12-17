@@ -104,6 +104,14 @@ static void BeatGoneAtExit(void) {
 
 @implementation VirtualDeviceKeepAlive
 
++ (BOOL)setPluginProperty:(UInt32)selector value:(NSNumber *)value {
+    AudioObjectID plugin = PlugInObject();
+    AudioObjectPropertyAddress address = { selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    if (plugin == kAudioObjectUnknown || !AudioObjectHasProperty(plugin, &address)) return NO;
+    CFNumberRef number = (__bridge CFNumberRef)value;
+    return AudioObjectSetPropertyData(plugin, &address, 0, NULL, sizeof(number), &number) == noErr;
+}
+
 + (void)start {
     @synchronized (self) {
         if (gTimer) return;

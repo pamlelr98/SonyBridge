@@ -401,6 +401,24 @@ struct LDACControl: View {
             headerRow
             formatRow
 
+            if model.connected {
+                Toggle(isOn: Binding(get: { model.smartAutoLDAC }, set: model.setSmartAutoLDAC)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Smart Auto LDAC").font(.system(size: 12, weight: .medium))
+                        Text(model.smartAutoLDAC ? model.smartStatus : "For this headset when this Mac has playback")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(palette.accent)
+                .disabled(model.headsetControlsUnavailable || model.deviceMac.isEmpty)
+                .help("Starts adaptive LDAC when this Mac has playback and the headset is the music output. May briefly reconnect Bluetooth. The headset microphone is unavailable during LDAC.")
+            }
+
             if model.ldacEnabled {
                 metricsRow
             }
@@ -538,6 +556,10 @@ struct LDACControl: View {
                             }
                         }
                     }
+                    if model.hasDriverPackage {
+                        Button("Reinstall or Update Audio Driver…", action: model.openDriverInstaller)
+                            .disabled(model.ldacEnabled)
+                    }
                 } else if model.hasDriverPackage {
                     Divider()
                     Button("Install 96 kHz Virtual Audio Driver…", action: model.openDriverInstaller)
@@ -605,6 +627,7 @@ struct LDACControl: View {
 
     private var badgeTitle: String {
         if let active = model.activeCodecName { return active }
+        if model.smartSession { return "LDAC" }
         if model.selectedAudioCodec == .auto { return "Auto" }
         return LDACPlayback.displayName(for: model.selectedAudioCodec)
     }
@@ -653,7 +676,9 @@ struct LDACControl: View {
         } else {
             parts.append("Mac output rate")
         }
-        if model.showsLDACQualityMenu {
+        if model.smartSession {
+            parts.append("Adaptive")
+        } else if model.showsLDACQualityMenu {
             parts.append(model.ldacQuality == .adaptive ? "Adaptive" : fixedBitrate(model.ldacQuality))
         }
         return parts.joined(separator: " · ")

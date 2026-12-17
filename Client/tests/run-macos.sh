@@ -67,6 +67,7 @@ clang -fobjc-arc -mmacosx-version-min=12 \
     "$client_dir/macos/LDAC/Engine/HeadsetAudioGuard.m" \
     "$client_dir/macos/LDAC/Engine/MediaStreamer.m" \
     "$client_dir/macos/LDAC/Engine/SystemAudio.m" \
+    "$client_dir/macos/LDAC/Engine/RateConverter.m" \
     "$client_dir/macos/LDAC/Engine/VirtualDeviceKeepAlive.m" \
     "$client_dir/macos/LDAC/libldac/src/ldacBT.c" \
     "$client_dir/macos/LDAC/libldac/src/ldaclib.c" \
@@ -87,6 +88,6 @@ swiftc -import-objc-header "$client_dir/tests/AutoConnectMocks.h" \
     "$client_dir/macos/HeadphonesModel.swift" "$client_dir/tests/AutoConnectTests.swift" \
     "$auto_dir/mocks.o" -o "$auto_dir/auto-connect"
 "$auto_dir/auto-connect"
-for scenario in manual late missed; do
+for scenario in manual late missed smart; do
     "$auto_dir/auto-connect" "$scenario"
 done

@@ -88,6 +88,7 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     SHCAudioCodec _selectedCodec;
     BOOL _usingVirtualDevice;
     NSString *_previousOutputUID;
+    AudioObjectID _sessionOutput;
     NSArray<NSNumber *> *_supportedCodecs;
 }
 
@@ -177,8 +178,13 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     return options;
 }
 
+- (BOOL)outputWasChanged {
+    return _sessionOutput != kAudioObjectUnknown && CurrentDefaultOutput() != _sessionOutput;
+}
+
 - (NSString *)startForAddress:(NSString *)address
                         codec:(SHCAudioCodec)codec
+                    automatic:(BOOL)automatic
                       quality:(SHCLDACQuality)quality
              useVirtualDevice:(BOOL)useVirtualDevice
             desiredSampleRate:(double)sampleRate {
@@ -204,12 +210,7 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
             [VirtualDeviceKeepAlive stop];
             return @"SonyBridge virtual audio device did not appear. Restart coreaudiod or reinstall the driver.";
         }
-        AudioObjectID virtualDevice = FindAudioDeviceByUID(@kBBDeviceUID);
-        AudioObjectID currentOutput = CurrentDefaultOutput();
-        if (virtualDevice != kAudioObjectUnknown && currentOutput != virtualDevice) {
-            _previousOutputUID = DeviceUID(currentOutput);
-            SetDefaultOutput(virtualDevice);
-        }
+        _previousOutputUID = DeviceUID(CurrentDefaultOutput());
     }
 
     _selectedCodec = codec;
@@ -217,11 +218,34 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     _supportedCodecs = @[];
 
     A2DPSource *session = [[A2DPSource alloc] initWithDevice:device];
+    session.singleAttempt = automatic;
     session.useVirtualDevice = useVirtualDevice;
     session.desiredSampleRate = useVirtualDevice ? sampleRate : 0;
     session.options = [self buildOptionsForCodec:codec quality:quality];
 
     __weak typeof(self) weakSelf = self;
+    // The headset guard may move the default away from HFP during start.
+    // Respect later output changes made by the user while A2DP negotiates.
+    __block AudioObjectID initialOutput = CurrentDefaultOutput();
+    __block int pendingVolume = -1;
+    session.prepareOutput = ^BOOL{
+        typeof(self) self = weakSelf;
+        if (!self || !self->_session) return NO;
+        AudioObjectID current = CurrentDefaultOutput();
+        if (current == kAudioObjectUnknown || current != initialOutput) return NO;
+        if (useVirtualDevice) {
+            AudioObjectID device = FindAudioDeviceByUID(@kBBDeviceUID);
+            if (device == kAudioObjectUnknown || (device != current && !SetDefaultOutput(device))) return NO;
+            current = device;
+        }
+        initialOutput = current;
+        self->_sessionOutput = current;
+        if (pendingVolume >= 0) {
+            [self->_remoteControls remoteVolumeChanged:pendingVolume];
+            pendingVolume = -1;
+        }
+        return YES;
+    };
     session.capabilitiesHandler = ^BOOL(NSArray<RemoteCodec *> *codecs) {
         typeof(self) self = weakSelf;
         NSMutableArray<NSNumber *> *discovered = [NSMutableArray array];
@@ -258,7 +282,9 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     };
     session.remoteVolumeHandler = ^(int volume) {
         typeof(self) self = weakSelf;
-        [self->_remoteControls remoteVolumeChanged:volume];
+        if (!self) return;
+        if (self->_sessionOutput == kAudioObjectUnknown) pendingVolume = volume;
+        else if (!self.outputWasChanged) [self->_remoteControls remoteVolumeChanged:volume];
     };
     session.remoteOperationHandler = ^(uint8_t operation) {
         typeof(self) self = weakSelf;
@@ -283,6 +309,7 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
         [self->_remoteControls stop];
         self->_remoteControls = nil;
         self->_session = nil;
+        self->_sessionOutput = kAudioObjectUnknown;
         self->_usingVirtualDevice = NO;
         self->_previousOutputUID = nil;
         if (usedVirtual) {
@@ -293,6 +320,7 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
     _remoteControls = remoteControls;
     _session = session;
     [session start];
+    initialOutput = CurrentDefaultOutput();
     return nil;
 }
 
@@ -316,8 +344,10 @@ static BOOL SetDefaultOutput(AudioObjectID device) {
 
 - (void)stopRestoringHeadsetOutput:(BOOL)restoreOutput {
     [_remoteControls stop];
-    if (_usingVirtualDevice) {
+    if (_usingVirtualDevice && _sessionOutput != kAudioObjectUnknown) {
+        A2DPSource *session = _session;
         [VirtualDeviceKeepAlive pausePlaybackThen:^{
+            if (self->_session != session) return;
             if (!restoreOutput) self->_session.restoreHeadsetAudio = NO;
             [self->_session stopWithReason:@"Audio streaming turned off" exitCode:0];
         }];

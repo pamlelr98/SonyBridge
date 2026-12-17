@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, SHCLDACQuality) {
     NS_SWIFT_NAME(nominalBitrate(for:sampleRate:));
 
 @property (nonatomic, copy, nullable) void (^statusChanged)(SHCLDACStatus status, double sampleRate, NSString * _Nullable error);
+@property (nonatomic, readonly) BOOL outputWasChanged;
 @property (nonatomic, readonly) double recentBitrate;
 @property (nonatomic, readonly, copy, nullable) NSString *activeCodecName;
 @property (nonatomic, readonly) int activeBitsPerSample;
@@ -42,10 +43,11 @@ typedef NS_ENUM(NSInteger, SHCLDACQuality) {
 
 - (nullable NSString *)startForAddress:(NSString *)address
                                  codec:(SHCAudioCodec)codec
+                             automatic:(BOOL)automatic
                                quality:(SHCLDACQuality)quality
                       useVirtualDevice:(BOOL)useVirtualDevice
                      desiredSampleRate:(double)sampleRate
-    NS_SWIFT_NAME(start(address:codec:quality:useVirtualDevice:desiredSampleRate:));
+    NS_SWIFT_NAME(start(address:codec:automatic:quality:useVirtualDevice:desiredSampleRate:));
 - (void)updateCodec:(SHCAudioCodec)codec quality:(SHCLDACQuality)quality desiredSampleRate:(double)sampleRate
     NS_SWIFT_NAME(update(codec:quality:desiredSampleRate:));
 - (void)stopRestoringHeadsetOutput:(BOOL)restoreOutput NS_SWIFT_NAME(stop(restoringHeadsetOutput:));

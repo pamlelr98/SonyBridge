@@ -34,7 +34,7 @@ pkgbuild \
     --root "$stage" \
     --install-location /Library/Audio/Plug-Ins/HAL \
     --identifier com.semvis123.SonyBridge.audio-driver.pkg \
-    --version 1.0 \
+    --version 1.1 \
     --scripts "$scripts" \
     "$pkg_path" >/dev/null
 

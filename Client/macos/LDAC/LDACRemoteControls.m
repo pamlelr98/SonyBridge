@@ -1,4 +1,5 @@
 #import "LDACRemoteControls.h"
+#import "Engine/VirtualDeviceKeepAlive.h"
 #import "Engine/AvrcpController.h"
 #import "Engine/BBLog.h"
 #include "AudioDriver/VirtualDeviceProtocol.h"
@@ -183,7 +184,7 @@ static BOOL HasSettableOutputProperty(AudioObjectID device, AudioObjectPropertyS
     if (device == _device && _hasVolumeControl) return YES;
 
     [self detachRestoringState:YES];
-    if (!HasSettableOutputProperty(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume)) return NO;
+    if (![self isVirtualAudioDevice:device] && !HasSettableOutputProperty(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume)) return NO;
 
     _device = device;
     _isVirtualDevice = [self isVirtualAudioDevice:device];
@@ -284,6 +285,7 @@ static BOOL HasSettableOutputProperty(AudioObjectID device, AudioObjectPropertyS
         kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyElementMain,
     };
+    if ([VirtualDeviceKeepAlive setPluginProperty:kBBPropertyHardwareVolume value:@(enabled ? 1 : 0)]) return;
     int value = enabled ? 1 : 0;
     CFNumberRef number = CFNumberCreate(NULL, kCFNumberIntType, &value);
     AudioObjectSetPropertyData(_device, &address, 0, NULL, sizeof(number), &number);
@@ -307,6 +309,7 @@ static BOOL HasSettableOutputProperty(AudioObjectID device, AudioObjectPropertyS
         kAudioObjectPropertyElementMain,
     };
     Float32 clamped = fmaxf(0.0f, fminf(1.0f, value));
+    if (_isVirtualDevice && [VirtualDeviceKeepAlive setPluginProperty:kBBPropertyVolumeScalar value:@(clamped)]) return;
     AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof(clamped), &clamped);
 }
 

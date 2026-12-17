@@ -54,6 +54,22 @@ final class MacAudioRouting {
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    // Only take over the selected Classic music output. A low sample rate
+    // indicates the hands-free path (for example, a call in progress).
+    func isMusicOutput(_ address: String) -> Bool {
+        var output = AudioDeviceID(kAudioObjectUnknown)
+        var transport: UInt32 = 0
+        var rate: Float64 = 0
+        guard !address.isEmpty,
+              read(kAudioHardwarePropertyDefaultOutputDevice, from: system, into: &output),
+              isHeadsetOutput(output, address: normalized(address)),
+              read(kAudioDevicePropertyTransportType, from: output, into: &transport),
+              transport == kAudioDeviceTransportTypeBluetooth,
+              read(kAudioDevicePropertyNominalSampleRate, from: output, into: &rate),
+              rate >= 32000 else { return false }
+        return true
+    }
+
     func selectOutput(_ output: Output) -> Bool {
         let selector = kAudioHardwarePropertyDefaultOutputDevice
         guard setOutput(output.id, for: selector) else { return false }

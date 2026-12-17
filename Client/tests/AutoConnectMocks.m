@@ -5,6 +5,24 @@ static void (^notifyChange)(NSString *, BOOL);
 static BOOL linked;
 static int attempts;
 static BOOL shouldFail;
+static int source;
+static int starts;
+static BOOL audioFailure, stale;
+void failNextSourceRead(void) { stale = YES; }
+void setPlaybackSource(int value) { source = value; }
+int audioStarts(void) { return starts; }
+void failNextAudioStart(void) { audioFailure = YES; }
+
+@interface TestPeer : SHCPairedDevice
+@property BOOL local;
+@end
+@implementation TestPeer
+- (NSString *)name { return self.local ? @"Mac" : @"Phone"; }
+- (NSString *)address { return self.local ? @"11:00" : @"22:00"; }
+- (NSInteger)slot { return self.local ? 1 : 2; }
+- (BOOL)isThisMac { return self.local; }
+- (BOOL)playback { return source == self.slot; }
+@end
 
 void failNextControlAttempt(void) { shouldFail = YES; }
 
@@ -51,9 +69,15 @@ int controlAttempts(void) { return attempts; }
 - (NSInteger)ambientLevel { return 0; }
 - (BOOL)focusOnVoice { return NO; }
 - (BOOL)focusOnVoiceAvailable { return NO; }
-- (BOOL)hasPairedDevices { return NO; }
-- (NSArray *)pairedDevices { return @[]; }
-- (BOOL)hasPlaybackPinState { return NO; }
+- (void)refreshMultipointWithCompletion:(void (^)(BOOL fresh))completion { BOOL fresh = !stale; stale = NO; completion(fresh); }
+- (BOOL)hasPairedDevices { return source != 0; }
+- (NSArray *)pairedDevices {
+    if (!source) return @[];
+    TestPeer *mac = [TestPeer new];
+    mac.local = YES;
+    return @[mac, [TestPeer new]];
+}
+- (BOOL)hasPlaybackPinState { return source != 0; }
 - (BOOL)playbackPinned { return NO; }
 - (BOOL)hasMultipointSetting { return NO; }
 - (BOOL)multipointEnabled { return NO; }
@@ -61,6 +85,20 @@ int controlAttempts(void) { return attempts; }
 @end
 
 @implementation LDACPlayback
+- (BOOL)outputWasChanged { return NO; }
++ (BOOL)isSupported { return YES; }
+- (NSString *)startForAddress:(NSString *)address codec:(SHCAudioCodec)codec automatic:(BOOL)automatic quality:(SHCLDACQuality)quality
+             useVirtualDevice:(BOOL)useVirtualDevice desiredSampleRate:(double)rate {
+    NSCAssert(automatic && codec == SHCAudioCodecLDAC && quality == SHCLDACQualityAdaptive, @"Smart mode must only negotiate LDAC");
+    starts++;
+    if (audioFailure) { audioFailure = NO; return @"No LDAC"; }
+    self.statusChanged(SHCLDACStatusPlaying, 48000, nil);
+    return nil;
+}
+- (NSString *)activeCodecName { return @"LDAC"; }
+- (int)activeBitsPerSample { return 24; }
+- (NSArray *)supportedCodecs { return @[@(SHCAudioCodecLDAC)]; }
+- (void)stopRestoringHeadsetOutput:(BOOL)restore { self.statusChanged(SHCLDACStatusOff, 0, nil); }
 + (BOOL)isVirtualDeviceInstalled { return NO; }
 @end
 

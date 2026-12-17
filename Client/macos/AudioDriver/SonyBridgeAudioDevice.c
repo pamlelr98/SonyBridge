@@ -59,6 +59,9 @@ static Float32 gRing[kRingFrames * kChannels];
 static _Atomic UInt64 gWrittenUntil = 0;
 // Incremented each time IO goes from stopped to started: sample times then count from 0 again, and the fetching side resets its read position accordingly
 static _Atomic UInt64 gGeneration = 0;
+// Frames a fetch skipped because its cursor was more than kBBMaxChunkFrames behind (the client falls too far behind and the
+// oldest part is dropped). Diagnostics only: the chunk header's start already tells the client where its data resumes
+static _Atomic UInt64 gFetchSkippedFrames = 0;
 
 #pragma mark Utilities
 
@@ -380,6 +383,8 @@ static Boolean PlugInHasProperty(const AudioObjectPropertyAddress *address) {
         case kAudioPlugInPropertyResourceBundle:
         case kAudioObjectPropertyCustomPropertyInfoList:
         case kBBPropertyClientAlive:
+        case kBBPropertyHardwareVolume:
+        case kBBPropertyVolumeScalar:
             return true;
         default:
             return false;
@@ -496,7 +501,8 @@ static OSStatus AptX_IsPropertySettable(AudioServerPlugInDriverRef inDriver, Aud
     if (!AptX_HasProperty(inDriver, inObjectID, inClientProcessID, inAddress)) return kAudioHardwareUnknownPropertyError;
     switch (inObjectID) {
         case kObjectID_PlugIn:
-            *outIsSettable = inAddress->mSelector == kBBPropertyClientAlive;
+            *outIsSettable = inAddress->mSelector == kBBPropertyClientAlive || inAddress->mSelector == kBBPropertyHardwareVolume ||
+                             inAddress->mSelector == kBBPropertyVolumeScalar;
             break;
         case kObjectID_Device:
             *outIsSettable = inAddress->mSelector == kAudioDevicePropertyNominalSampleRate || inAddress->mSelector == kBBPropertyHardwareVolume;
@@ -541,7 +547,8 @@ static OSStatus AptX_GetPropertyDataSize(AudioServerPlugInDriverRef inDriver, Au
     // Device name, sound data and hardware volume mode create a new CF object on every read (released by the caller), so they must not be created when only the size is asked
     if ((inObjectID == kObjectID_Device && (inAddress->mSelector == kAudioObjectPropertyName || inAddress->mSelector == kBBPropertyAudioData ||
                                             inAddress->mSelector == kBBPropertyHardwareVolume)) ||
-        (inObjectID == kObjectID_PlugIn && inAddress->mSelector == kBBPropertyClientAlive)) {
+        (inObjectID == kObjectID_PlugIn && (inAddress->mSelector == kBBPropertyClientAlive || inAddress->mSelector == kBBPropertyHardwareVolume ||
+                                            inAddress->mSelector == kBBPropertyVolumeScalar))) {
         *outDataSize = sizeof(CFStringRef);
         return noErr;
     }
@@ -597,13 +604,15 @@ static OSStatus GetPlugInProperty(const AudioObjectPropertyAddress *address, UIn
             return noErr;
         }
         case kAudioObjectPropertyCustomPropertyInfoList: {
-            AudioServerPlugInCustomPropertyInfo info = { kBBPropertyClientAlive, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone };
-            if (inDataSize < sizeof(info)) {
-                *outDataSize = 0;
-                return noErr;
-            }
-            memcpy(outData, &info, sizeof(info));
-            *outDataSize = sizeof(info);
+            AudioServerPlugInCustomPropertyInfo list[] = {
+                { kBBPropertyClientAlive, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+                { kBBPropertyHardwareVolume, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+                { kBBPropertyVolumeScalar, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+            };
+            UInt32 count = inDataSize / sizeof(AudioServerPlugInCustomPropertyInfo);
+            if (count > sizeof(list) / sizeof(list[0])) count = sizeof(list) / sizeof(list[0]);
+            memcpy(outData, list, count * sizeof(AudioServerPlugInCustomPropertyInfo));
+            *outDataSize = count * sizeof(AudioServerPlugInCustomPropertyInfo);
             return noErr;
         }
         case kBBPropertyClientAlive: {
@@ -611,6 +620,20 @@ static OSStatus GetPlugInProperty(const AudioObjectPropertyAddress *address, UIn
             CHECK_SIZE(CFPropertyListRef);
             int value = atomic_load(&gPublished) ? 1 : 0;
             *(CFPropertyListRef *)outData = CFNumberCreate(NULL, kCFNumberIntType, &value);
+            *outDataSize = sizeof(CFPropertyListRef);
+            return noErr;
+        }
+        case kBBPropertyHardwareVolume: {
+            CHECK_SIZE(CFPropertyListRef);
+            int value = atomic_load(&gHardwareVolume) ? 1 : 0;
+            *(CFPropertyListRef *)outData = CFNumberCreate(NULL, kCFNumberIntType, &value);
+            *outDataSize = sizeof(CFPropertyListRef);
+            return noErr;
+        }
+        case kBBPropertyVolumeScalar: {
+            CHECK_SIZE(CFPropertyListRef);
+            Float32 value = atomic_load(&gVolumeScalar);
+            *(CFPropertyListRef *)outData = CFNumberCreate(NULL, kCFNumberFloat32Type, &value);
             *outDataSize = sizeof(CFPropertyListRef);
             return noErr;
         }
@@ -805,7 +828,12 @@ static OSStatus GetAudioData(UInt32 qualifierSize, const void *qualifier, UInt32
     UInt64 generation = atomic_load(&gGeneration);
     UInt64 written = atomic_load(&gWrittenUntil);
     UInt64 start = cursor < 0 || (UInt64)cursor > written ? written : (UInt64)cursor;
-    if (written - start > kBBMaxChunkFrames) start = written - kBBMaxChunkFrames;
+    if (written - start > kBBMaxChunkFrames) {
+        UInt64 latest = written - kBBMaxChunkFrames;
+        // Only a client asking for a cursor loses data here; without one (cursor < 0) the latest chunk is what it asked for
+        if (cursor >= 0) atomic_fetch_add_explicit(&gFetchSkippedFrames, latest - start, memory_order_relaxed);
+        start = latest;
+    }
     UInt32 frames = (UInt32)(written - start);
     BBAudioChunkHeader header = { generation, start, frames, kChannels, 0 };
     pthread_mutex_lock(&gStateMutex);
@@ -987,6 +1015,21 @@ static OSStatus AptX_GetPropertyData(AudioServerPlugInDriverRef inDriver, AudioO
 
 #pragma mark Properties: writing
 
+static void SetHardwareVolume(Boolean enabled) {
+    atomic_store(&gHardwareVolume, enabled);
+    NotifyChanged(kObjectID_Device, kBBPropertyHardwareVolume, kAudioObjectPropertyScopeGlobal);
+    NotifyChanged(kObjectID_PlugIn, kBBPropertyHardwareVolume, kAudioObjectPropertyScopeGlobal);
+}
+
+static void SetVolumeScalar(Float32 value) {
+    atomic_store(&gVolumeScalar, value < 0 ? 0 : (value > 1 ? 1 : value));
+    AudioObjectPropertyAddress changed[] = {
+        { kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+        { kAudioLevelControlPropertyDecibelValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+    };
+    if (gHost) gHost->PropertiesChanged(gHost, kObjectID_Volume_Output, 2, changed);
+}
+
 static OSStatus RequestSampleRate(Float64 rate) {
     for (UInt64 i = 0; i < kSampleRateCount; i++) {
         if (kSampleRates[i] != rate) continue;
@@ -1005,14 +1048,31 @@ static OSStatus AptX_SetPropertyData(AudioServerPlugInDriverRef inDriver, AudioO
     if (!inAddress || !inData) return kAudioHardwareIllegalOperationError;
     switch (inObjectID) {
         case kObjectID_PlugIn: {
-            if (inAddress->mSelector != kBBPropertyClientAlive) return kAudioHardwareUnknownPropertyError;
+            if (inAddress->mSelector != kBBPropertyClientAlive && inAddress->mSelector != kBBPropertyHardwareVolume &&
+                inAddress->mSelector != kBBPropertyVolumeScalar) {
+                return kAudioHardwareUnknownPropertyError;
+            }
             CHECK_SIZE(CFPropertyListRef);
             CFPropertyListRef value = *(const CFPropertyListRef *)inData;
-            int alive = 0;
-            if (!value || CFGetTypeID(value) != CFNumberGetTypeID() || !CFNumberGetValue(value, kCFNumberIntType, &alive)) {
-                return kAudioHardwareIllegalOperationError;
+            if (!value || CFGetTypeID(value) != CFNumberGetTypeID()) return kAudioHardwareIllegalOperationError;
+            if (inAddress->mSelector == kBBPropertyClientAlive) {
+                int alive = 0;
+                if (!CFNumberGetValue(value, kCFNumberIntType, &alive)) return kAudioHardwareIllegalOperationError;
+                ClientBeat(inClientProcessID, alive != 0);
+                return noErr;
             }
-            ClientBeat(inClientProcessID, alive != 0);
+            // The volume properties here get past hog mode (the host does not apply it to the plug-in object), so they are for
+            // Blue Bloom only: it changes them for the headphones it streams to, not for whoever holds the device
+            if (!IsActiveClient(inClientProcessID)) return kAudioHardwareIllegalOperationError;
+            if (inAddress->mSelector == kBBPropertyHardwareVolume) {
+                int enabled = 0;
+                if (!CFNumberGetValue(value, kCFNumberIntType, &enabled)) return kAudioHardwareIllegalOperationError;
+                SetHardwareVolume(enabled != 0);
+            } else {
+                Float32 scalar = 0;
+                if (!CFNumberGetValue(value, kCFNumberFloat32Type, &scalar)) return kAudioHardwareIllegalOperationError;
+                SetVolumeScalar(scalar);
+            }
             return noErr;
         }
         case kObjectID_Device:
@@ -1023,8 +1083,7 @@ static OSStatus AptX_SetPropertyData(AudioServerPlugInDriverRef inDriver, AudioO
                 if (!value || CFGetTypeID(value) != CFNumberGetTypeID() || !CFNumberGetValue(value, kCFNumberIntType, &enabled)) {
                     return kAudioHardwareIllegalOperationError;
                 }
-                atomic_store(&gHardwareVolume, enabled != 0);
-                NotifyChanged(kObjectID_Device, kBBPropertyHardwareVolume, kAudioObjectPropertyScopeGlobal);
+                SetHardwareVolume(enabled != 0);
                 return noErr;
             }
             if (inAddress->mSelector != kAudioDevicePropertyNominalSampleRate) return kAudioHardwareUnknownPropertyError;
@@ -1061,12 +1120,7 @@ static OSStatus AptX_SetPropertyData(AudioServerPlugInDriverRef inDriver, AudioO
             } else {
                 return kAudioHardwareUnknownPropertyError;
             }
-            atomic_store(&gVolumeScalar, value);
-            AudioObjectPropertyAddress changed[] = {
-                { kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
-                { kAudioLevelControlPropertyDecibelValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
-            };
-            if (gHost) gHost->PropertiesChanged(gHost, kObjectID_Volume_Output, 2, changed);
+            SetVolumeScalar(value);
             return noErr;
         }
         case kObjectID_Mute_Output:
@@ -1141,10 +1195,17 @@ static OSStatus AptX_DoIOOperation(AudioServerPlugInDriverRef inDriver, AudioObj
         Float32 scalar = atomic_load(&gVolumeScalar);
         Float32 gain = atomic_load(&gMuted) ? 0 : atomic_load(&gHardwareVolume) ? 1 : scalar * scalar;
         UInt64 start = (UInt64)inIOCycleInfo->mOutputTime.mSampleTime;
-        // The timeline skipped ahead (the host skips frames after an IO overload): zero the skipped slots first, so stale data from a ring ago is not fetched
+        // The timeline skipped ahead (the host skips frames after an IO overload): zero the skipped slots first, so stale data from a ring ago is not fetched.
+        // A skip of a whole ring or more leaves every slot stale, so the whole ring is cleared
         UInt64 written = atomic_load(&gWrittenUntil);
-        for (UInt64 t = written; t < start && start - t <= kRingFrames; t++) {
-            for (UInt32 c = 0; c < kChannels; c++) gRing[(t % kRingFrames) * kChannels + c] = 0;
+        if (start > written) {
+            if (start - written >= kRingFrames) {
+                memset(gRing, 0, sizeof(gRing));
+            } else {
+                for (UInt64 t = written; t < start; t++) {
+                    for (UInt32 c = 0; c < kChannels; c++) gRing[(t % kRingFrames) * kChannels + c] = 0;
+                }
+            }
         }
         for (UInt32 i = 0; i < inIOBufferFrameSize; i++) {
             UInt64 slot = (start + i) % kRingFrames;

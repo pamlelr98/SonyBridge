@@ -109,6 +109,10 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device);
 @property (nonatomic, copy, nullable) void (^remoteOperationHandler)(uint8_t operation);
 // Set headphone volume 0–127 via AVRCP; returns NO when there is no AVRCP channel
 - (BOOL)setRemoteVolume:(int)volume;
+// Called once after START and encoder setup, before waiting for the first PCM packet.
+// The virtual output must be selected here or there may never be a first packet.
+@property (nonatomic, copy, nullable) BOOL (^prepareOutput)(void);
+@property (nonatomic) BOOL singleAttempt;
 - (void)start;
 - (void)stopWithReason:(NSString *)reason exitCode:(int)exitCode;
 @end

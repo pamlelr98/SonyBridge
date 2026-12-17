@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Beats now and then every kBBClientAliveInterval seconds; calling it again does nothing
 + (void)start;
+// Driver v2 accepts writes on the plug-in even when a player holds the device exclusively.
++ (BOOL)setPluginProperty:(UInt32)selector value:(NSNumber *)value;
 // Stops beating and tells the driver this process is gone, so it withdraws the device at once unless another client is alive
 + (void)stop;
 // Waits (running the current run loop on the main thread) until the device is published; YES when it is there

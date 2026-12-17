@@ -65,6 +65,7 @@ on macOS, and a matching modern UI on Windows/Linux.
 - 🧬 **Dual-protocol** — auto-detects and speaks either protocol generation
 - 🌑 **Modern UI** — three themes on macOS (Refined Dark, Native Glass, Sony Signature), shaped after Sony's own app; Dear ImGui on Windows/Linux
 - **High-quality Bluetooth audio (macOS 14.2+)** — opt-in A2DP streaming supporting **LDAC** (adaptive, 990, 660, 330 kbps), **aptX HD**, **aptX**, **AAC**, and **SBC XQ** via a Core Audio process tap while keeping App Sandbox enabled, with AVRCP media-key and volume sync. Install the optional `SonyBridgeAudioDriver.pkg` from the audio card for **88.2 / 96 kHz · 24-bit** output. Turn off high-quality audio to use the headset microphone.
+- **Smart Auto LDAC** — enable this separately for each headset under High-quality audio. SonyBridge requests adaptive LDAC once the headset reports this Mac as the playback source and macOS selects the same headset for stereo output. It waits if the source is unknown. A confirmed switch to another source releases audio. A manual stop or output change pauses automation until reconnect. Toggle Smart Auto off and on to retry. Switching can briefly interrupt audio or route it to the Mac speakers. Turn it off before using the headset microphone. Existing virtual driver users can choose **Reinstall or Update Audio Driver…** from the format menu while streaming is off.
 
 <details>
 <summary><b>📸 Full screenshots</b></summary>

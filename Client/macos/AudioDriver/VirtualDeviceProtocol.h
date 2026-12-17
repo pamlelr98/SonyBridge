@@ -18,6 +18,8 @@ enum { kBBPropertyAudioData = 'sbda' };
 // volume control is forwarded to the headphones via AVRCP absolute volume without
 // software attenuation; when 0, software attenuation is applied.
 enum { kBBPropertyHardwareVolume = 'sbhv' };
+// Driver v2 also accepts hardware mode and volume on the plugin during exclusive playback.
+enum { kBBPropertyVolumeScalar = 'sbvs' };
 
 // Client presence on the plug-in object (kAudioHardwarePropertyTranslateBundleIDToPlugIn
 // with kBBPlugInBundleID). The driver publishes the virtual output device only while

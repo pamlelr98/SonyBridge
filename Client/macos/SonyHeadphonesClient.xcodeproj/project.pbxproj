@@ -36,6 +36,7 @@
 		2DAC00000000000000000018 /* HeadsetAudioGuard.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000018 /* HeadsetAudioGuard.m */; };
 		2DAC00000000000000000019 /* MediaStreamer.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000019 /* MediaStreamer.m */; };
 		2DAC0000000000000000001A /* SystemAudio.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001A /* SystemAudio.m */; };
+		2DAC00000000000000000050 /* RateConverter.m in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC00000000000000000050 /* RateConverter.m */; };
 		2DAC0000000000000000001B /* ldacBT.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001B /* ldacBT.c */; };
 		2DAC0000000000000000001C /* ldaclib.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001C /* ldaclib.c */; };
 		2DAC0000000000000000001D /* ldacBT_abr.c in Sources */ = {isa = PBXBuildFile; fileRef = 1DAC0000000000000000001D /* ldacBT_abr.c */; };
@@ -102,6 +103,7 @@
 		1DAC00000000000000000018 /* HeadsetAudioGuard.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/HeadsetAudioGuard.m"; sourceTree = "<group>"; };
 		1DAC00000000000000000019 /* MediaStreamer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/MediaStreamer.m"; sourceTree = "<group>"; };
 		1DAC0000000000000000001A /* SystemAudio.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/SystemAudio.m"; sourceTree = "<group>"; };
+		1DAC00000000000000000050 /* RateConverter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "Engine/RateConverter.m"; sourceTree = "<group>"; };
 		1DAC0000000000000000001B /* ldacBT.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/src/ldacBT.c"; sourceTree = "<group>"; };
 		1DAC0000000000000000001C /* ldaclib.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/src/ldaclib.c"; sourceTree = "<group>"; };
 		1DAC0000000000000000001D /* ldacBT_abr.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "libldac/abr/src/ldacBT_abr.c"; sourceTree = "<group>"; };
@@ -117,6 +119,7 @@
 		1DAC00000000000000000026 /* HandsfreeGateway.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/HandsfreeGateway.h"; sourceTree = "<group>"; };
 		1DAC00000000000000000027 /* HeadsetAudioGuard.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/HeadsetAudioGuard.h"; sourceTree = "<group>"; };
 		1DAC00000000000000000028 /* MediaStreamer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/MediaStreamer.h"; sourceTree = "<group>"; };
+		1DAC00000000000000000051 /* RateConverter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/RateConverter.h"; sourceTree = "<group>"; };
 		1DAC00000000000000000029 /* PCMSource.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/PCMSource.h"; sourceTree = "<group>"; };
 		1DAC0000000000000000002A /* SystemAudio.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Engine/SystemAudio.h"; sourceTree = "<group>"; };
 		1DAC0000000000000000002B /* LICENSE-BlueBloom */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-BlueBloom"; sourceTree = "<group>"; };
@@ -215,6 +218,7 @@
 				1DAC00000000000000000018 /* HeadsetAudioGuard.m */,
 				1DAC00000000000000000019 /* MediaStreamer.m */,
 				1DAC0000000000000000001A /* SystemAudio.m */,
+				1DAC00000000000000000050 /* RateConverter.m */,
 				1DAC0000000000000000001B /* ldacBT.c */,
 				1DAC0000000000000000001C /* ldaclib.c */,
 				1DAC0000000000000000001D /* ldacBT_abr.c */,
@@ -230,6 +234,7 @@
 				1DAC00000000000000000026 /* HandsfreeGateway.h */,
 				1DAC00000000000000000027 /* HeadsetAudioGuard.h */,
 				1DAC00000000000000000028 /* MediaStreamer.h */,
+				1DAC00000000000000000051 /* RateConverter.h */,
 				1DAC00000000000000000029 /* PCMSource.h */,
 				1DAC0000000000000000002A /* SystemAudio.h */,
 				1DAC0000000000000000002B /* LICENSE-BlueBloom */,
@@ -417,6 +422,7 @@
 				2DAC00000000000000000018 /* HeadsetAudioGuard.m in Sources */,
 				2DAC00000000000000000019 /* MediaStreamer.m in Sources */,
 				2DAC0000000000000000001A /* SystemAudio.m in Sources */,
+				2DAC00000000000000000050 /* RateConverter.m in Sources */,
 				2DAC0000000000000000001B /* ldacBT.c in Sources */,
 				2DAC0000000000000000001C /* ldaclib.c in Sources */,
 				2DAC0000000000000000001D /* ldacBT_abr.c in Sources */,

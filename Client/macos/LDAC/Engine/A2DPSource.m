@@ -1,4 +1,5 @@
 #import "A2DPSource.h"
+#include <libproc.h>
 #include <mach/mach_time.h>
 #include <math.h>
 #import "BBLog.h"
@@ -268,10 +269,11 @@ typedef void (^ReplyBlock)(uint8_t messageType, const uint8_t *payload, size_t l
     NSMutableArray<SinkEndpoint *> *_endpoints;
     BOOL _useGetAllCapabilities;
     SinkEndpoint *_chosen;          // Currently configured endpoint
+    BOOL _configuredDelayReporting; // The SET_CONFIGURATION for _configuration carried the Delay Reporting category
     A2DPCodec *_codec;
     NSMutableDictionary<CodecID, NSNumber *> *_failedCodecs;  // Codecs that failed in this session → CodecFallbackReason
-    NSMutableSet<NSNumber *> *_unsettableRates;
-    double _awaitingRate;
+    NSMutableSet<NSNumber *> *_unsettableRates;               // Virtual device sample rates tried but not settable (old driver, or the write was refused)
+    double _awaitingRate;           // Sample rate the virtual device was asked to switch to, waiting to take effect
     NSUInteger _rateRequests;
     BOOL _pendingReconfigure;
     BOOL _pendingStallRecovery;
@@ -357,7 +359,7 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
     [_audioGuard start];
     NSString *error = nil;
     if (_useVirtualDevice) {
-        _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID error:&error];
+        _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID sampleRate:0 error:&error];
     } else if (@available(macOS 14.2, *)) {
         _systemAudio = [[SystemAudioSource alloc] initWithError:&error];
     } else {
@@ -604,7 +606,7 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
 }
 
 - (void)restartRound:(NSString *)reason {
-    if (_round >= kRaceRounds) {
+    if (_singleAttempt || _round >= kRaceRounds) {
         [self stopWithReason:[NSString stringWithFormat:@"No usable signaling channel in %lu rounds (last round: %@; %lu requests in total, refusals %@)",
                               (unsigned long)_round, reason, (unsigned long)_attempts, _refusals] exitCode:2];
         return;
@@ -1082,6 +1084,10 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
     bytes[0] = (uint8_t)(label << 4 | kPktSingle << 2 | kMsgCommand);
     bytes[1] = signal & 0x3F;
     if (length) memcpy(bytes + 2, payload, length);
+    if (_pendingReply && signal != kSigAbort) {
+        BBLog(@"Warning: sending %@ while %@ (label %u) still awaits its response; that response will be ignored",
+            SignalName(signal), SignalName(_pendingSignal), _pendingLabel);
+    }
     _pendingLabel = label;
     _pendingSignal = signal;
     _pendingReply = [reply copy];
@@ -1209,25 +1215,51 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
             [self respond:signal label:label messageType:kMsgAccept payload:NULL length:0];
             break;
         case kSigStart:
-            [self respond:signal label:label messageType:kMsgAccept payload:NULL length:0];
-            if (_state == SourceStateMediaReady) [self beginStreaming];
-            break;
-        case kSigSuspend:
-            [self respond:signal label:label messageType:kMsgAccept payload:NULL length:0];
-            if (_state == SourceStateStreaming) {
-                [_streamer pause];
-                _state = SourceStateMediaReady;
-                _remoteSuspended = YES;
-                _remoteSuspendSawSilence = !_systemAudio || _systemAudio.secondsSinceSound > 1.0;
-                _suspendedTicks = mach_absolute_time();
-                [self reportStatus:LinkStatusIdle];
-                BBLog(@"Headphones suspended the stream (SUSPEND); waiting for START or new playback");
+        case kSigSuspend: {
+            // START and SUSPEND rejects carry the first failing SEID and the error code (AVDTP 1.3 §8.12.3, §8.15.3)
+            BOOL start = signal == kSigStart;
+            if (length < 1 || seid != kLocalSeid) {
+                uint8_t reject[2] = { (uint8_t)(seid << 2), kErrBadAcpSeid };
+                [self respond:signal label:label messageType:kMsgReject payload:reject length:sizeof(reject)];
+                break;
             }
-            break;
-        case kSigClose:
-        case kSigAbort:
+            if (_state != (start ? SourceStateMediaReady : SourceStateStreaming)) {
+                uint8_t reject[2] = { (uint8_t)(kLocalSeid << 2), kErrBadState };
+                [self respond:signal label:label messageType:kMsgReject payload:reject length:sizeof(reject)];
+                break;
+            }
             [self respond:signal label:label messageType:kMsgAccept payload:NULL length:0];
-            if (signal == kSigAbort && _pendingReply && _pendingSignal == kSigAbort) {
+            if (start) {
+                [self beginStreaming];
+                break;
+            }
+            [_streamer pause];
+            _state = SourceStateMediaReady;
+            _remoteSuspended = YES;
+            _remoteSuspendSawSilence = !_systemAudio || _systemAudio.secondsSinceSound > 1.0;
+            _suspendedTicks = mach_absolute_time();
+            [self reportStatus:LinkStatusIdle];
+            BBLog(@"Headphones suspended the stream (SUSPEND); waiting for START or new playback");
+            break;
+        }
+        case kSigClose:
+            if (length < 1 || seid != kLocalSeid || _state < SourceStateConfigured) {
+                uint8_t error = (length < 1 || seid != kLocalSeid) ? kErrBadAcpSeid : kErrBadState;
+                [self respond:signal label:label messageType:kMsgReject payload:&error length:1];
+                break;
+            }
+            [self respond:signal label:label messageType:kMsgAccept payload:NULL length:0];
+            _endedByPeer = YES;
+            [self stopWithReason:[NSString stringWithFormat:@"Headphones sent %@", SignalName(signal)] exitCode:SourceExitHeadsetBusy];
+            break;
+        case kSigAbort:
+            // ABORT has no reject (AVDTP 1.3 §8.16): one for another SEID is ignored
+            if (length < 1 || seid != kLocalSeid) {
+                BBLog(@"  Ignoring ABORT for SEID %u (ours is %u)", seid, kLocalSeid);
+                break;
+            }
+            [self respond:signal label:label messageType:kMsgAccept payload:NULL length:0];
+            if (_pendingReply && _pendingSignal == kSigAbort) {
                 // We are sending ABORT to reconfigure and the headphones' ABORT crossed it (2026-10-15 05:29:07 Bathys, after
                 // the media channel was refused): the stream is aborted, carry on without waiting for the reply to ours (the
                 // headphones may never send it); a late reply will not match the label and is ignored
@@ -1248,7 +1280,13 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
             [self respond:signal label:label messageType:kMsgReject payload:reject length:sizeof(reject)];
             break;
         }
-        case kSigOpen:
+        case kSigOpen: {
+            // OPEN is mandatory for an ACP, but our stream is only ever configured (and opened) by us as INT, so a peer's
+            // OPEN is never valid in the current state
+            uint8_t error = (length < 1 || seid != kLocalSeid) ? kErrBadAcpSeid : kErrBadState;
+            [self respond:signal label:label messageType:kMsgReject payload:&error length:1];
+            break;
+        }
         case kSigSecurityControl: {
             uint8_t error = kErrNotSupportedCommand;
             [self respond:signal label:label messageType:kMsgReject payload:&error length:1];
@@ -1267,11 +1305,17 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
     return [NSData dataWithBytes:sbc length:sizeof(sbc)];
 }
 
+// Delay Reporting: GET_ALL_CAPABILITIES lists it (AVDTP 1.3 §8.8), GET_CAPABILITIES must not (§8.7, the category postdates
+// it), GET_CONFIGURATION only when the stream was configured with it
 - (void)respondElement:(NSData *)element signal:(uint8_t)signal label:(uint8_t)label {
     NSMutableData *reply = [NSMutableData data];
     uint8_t head[] = { kCatMediaTransport, 0, kCatMediaCodec, (uint8_t)element.length };
     [reply appendBytes:head length:sizeof(head)];
     [reply appendData:element];
+    if (signal == kSigGetAllCapabilities || (signal == kSigGetConfiguration && _configuredDelayReporting)) {
+        uint8_t delay[] = { kCatDelayReporting, 0 };
+        [reply appendBytes:delay length:sizeof(delay)];
+    }
     [self respond:signal label:label messageType:kMsgAccept payload:reply.bytes length:reply.length];
 }
 
@@ -1410,9 +1454,19 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
         }
         if (best) [candidates addObject:best];
     }
+    // A process tap follows the system output device, so its sample rate cannot be changed; the virtual device is set by this
+    // session (except values already tried and found unsettable, and all of them while another program holds the device
+    // exclusively); test tone and file can use anything
     BOOL fixedRate = _systemAudio && !_useVirtualDevice;
     double current = _systemAudio ? [self captureDeviceRate] : 0;
+    BOOL deviceHeld = _useVirtualDevice && _systemAudio.deviceExclusiveOwner != 0;
     double desired = fixedRate ? current : (_desiredSampleRate ?: (current ?: 48000));
+    // Pick the codec by priority first (the preferred codec at the front), then pick the sample rate among those this codec
+    // supports: exact match, same family, finally cross-family (48k preferred); macOS resamples the difference. Same as Android
+    // (a2dp_vendor_*.cc: user preference → audio config → default → best) and PipeWire (media_codec_select_config, default
+    // target 48000): neither changes codec because of the source sample rate.
+    // We used to filter all codecs by "same family" first: a 44.1k track knocked out codecs that only support 48k and fell
+    // back to a lower codec, even when one was preferred (2026-10-14 02:26)
     CodecChoice *choice = [CodecChoice new];
     for (SinkEndpoint *endpoint in candidates) {
         CodecID codec = endpoint.codec.identifier;
@@ -1423,13 +1477,25 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
         } else if (endpoint.inUse) {
             reason = CodecFallbackEndpointBusy;
         } else {
+            // rates: what the codec takes; reachable: those the capture device runs at or can be switched to
             NSMutableArray<NSNumber *> *rates = [NSMutableArray array];
+            NSMutableArray<NSNumber *> *reachable = [NSMutableArray array];
             for (NSNumber *value in [endpoint.codec sampleRatesInCapability:endpoint.codecElement]) {
                 if (_options.maxSampleRate > 0 && value.doubleValue > _options.maxSampleRate) continue;
-                if (_useVirtualDevice && [_unsettableRates containsObject:value] && value.doubleValue != current) continue;
                 [rates addObject:value];
+                if (_useVirtualDevice && value.doubleValue != current && (deviceHeld || [_unsettableRates containsObject:value])) continue;
+                [reachable addObject:value];
             }
-            rate = fixedRate ? ([rates containsObject:@(current)] ? current : 0) : A2DPBestSampleRate(rates, desired, NO);
+            if (fixedRate) {
+                rate = [rates containsObject:@(current)] ? current : 0;
+            } else {
+                rate = A2DPBestSampleRate(reachable, desired, NO);
+                // The virtual device is stuck at a rate this codec does not take (typically a player in exclusive mode playing a
+                // 88.2/96 kHz track into headphones whose codec stops at 48 kHz): stream at the nearest rate the codec takes, and
+                // the capture source converts. Giving the codec up instead would end with no codec at all and the headphones
+                // handed back to macOS, which the user sees as Bluetooth disconnecting when the track starts (2026-11-29, Roon)
+                if (!rate && _useVirtualDevice && _systemAudio) rate = A2DPBestSampleRate(rates, current, NO);
+            }
             if (!rate) reason = CodecFallbackUnsupportedRate;
         }
         if (rate) {
@@ -1473,13 +1539,13 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
         return;
     }
     double rate = choice.configuration.sampleRate;
-    if (_useVirtualDevice && _systemAudio && [self captureDeviceRate] != rate) {
+    BOOL deviceDiffers = _useVirtualDevice && _systemAudio && [self captureDeviceRate] != rate;
+    if (deviceDiffers && ![self deviceRateIsStuck:rate]) {
         [self requestDeviceRate:rate];
         return;
     }
-    if (@available(macOS 14.2, *)) {
-        if (_systemAudio && _systemAudio.sampleRate != rate && ![self replaceCaptureSource]) return;
-    }
+    // The device stays at another rate when it could not be switched: the capture source then converts to the stream's rate
+    if (_systemAudio && _systemAudio.sampleRate != rate && ![self replaceCaptureSourceAtRate:rate]) return;
     if (_fallbackCodec) {
         BBLog(@"Could not use %@ (%@), using %@ instead", [A2DPCodec codecWithID:_fallbackCodec].displayName ?: _fallbackCodec,
             FallbackReasonText(_fallbackReason), codec.displayName);
@@ -1487,6 +1553,26 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
     [self sendConfiguration:choice.configuration endpoint:choice.endpoint];
 }
 
+static NSString *ProcessLabel(pid_t pid) {
+    char name[2 * MAXCOMLEN + 1] = {0};
+    return proc_name(pid, name, sizeof(name)) > 0 ? [NSString stringWithFormat:@"%s (pid %d)", name, pid] : [NSString stringWithFormat:@"pid %d", pid];
+}
+
+// Whether the virtual device cannot be switched to this rate: another program holds it exclusively (hog mode, e.g. a player
+// set to exclusive access; macOS then refuses the write with '!hog'), or the write was tried before and did not take effect
+- (BOOL)deviceRateIsStuck:(double)rate {
+    pid_t owner = _systemAudio.deviceExclusiveOwner;
+    if (owner != 0) {
+        BBLog(@"Virtual device is held exclusively by %@ at %g kHz and cannot be switched to %g kHz", ProcessLabel(owner),
+              [self captureDeviceRate] / 1000, rate / 1000);
+        return YES;
+    }
+    return [_unsettableRates containsObject:@(rate)];
+}
+
+// Change the virtual device's nominal sample rate and configure once the driver applies it (sample rate change notification);
+// if it has not taken effect within 2 s (e.g. an old driver that does not support that rate), note it and re-choose: at the
+// current sample rate when the codec takes it, otherwise at the nearest one with the capture source converting
 - (void)requestDeviceRate:(double)rate {
     double from = [self captureDeviceRate];
     _awaitingRate = rate;
@@ -1499,7 +1585,7 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device) {
         if (!strongSelf || strongSelf->_stopping || strongSelf->_awaitingRate != rate || strongSelf->_rateRequests != attempt) return;
         strongSelf->_awaitingRate = 0;
         if ([strongSelf captureDeviceRate] != rate) {
-            BBLog(@"Virtual device did not switch to %g kHz, re-choosing at the current sample rate", rate / 1000);
+            BBLog(@"Virtual device did not switch to %g kHz (held by another program, or the driver needs updating), re-choosing", rate / 1000);
             [strongSelf->_unsettableRates addObject:@(rate)];
         }
         [strongSelf configure];
@@ -1531,6 +1617,7 @@ static NSString *FallbackReasonText(CodecFallbackReason reason) {
         uint8_t delay[] = { kCatDelayReporting, 0 };
         [request appendBytes:delay length:sizeof(delay)];
     }
+    _configuredDelayReporting = endpoint.delayReporting;
     BBLog(@"Configuring SEID %u: %@", endpoint.seid, configuration.summary);
     [self sendCommand:kSigSetConfiguration payload:request.bytes length:request.length reply:^(uint8_t messageType, const uint8_t *payload, size_t length) {
         if (messageType != kMsgAccept) {
@@ -1565,6 +1652,7 @@ static NSString *FallbackReasonText(CodecFallbackReason reason) {
             BBLog(@"SET_CONFIGURATION for %@ rejected: %@, moving to the next codec by priority", self->_codec.displayName, BBHex(payload, length));
             self->_failedCodecs[self->_codec.identifier] = @(CodecFallbackRejected);
             self->_configuration = nil;
+            self->_configuredDelayReporting = NO;
             [self configure];
             return;
         }
@@ -1794,6 +1882,15 @@ static const double kQuietPollInterval = 0.02;
             [self applyEffectiveMTUIfNeeded];
         }
     }
+    if (_prepareOutput) {
+        BOOL ready = _prepareOutput();
+        _prepareOutput = nil;
+        if (!ready) {
+            _restoreHeadsetAudio = NO;
+            [self stopWithReason:@"Audio output changed or unavailable. Returning playback to macOS." exitCode:7];
+            return;
+        }
+    }
     BBLog(@"START accepted, streaming %@", _configuration.summary);
     BOOL resumed = _idleSuspended || _remoteSuspended;
     double suspended = resumed ? BBTicksToSeconds(mach_absolute_time() - _suspendedTicks) : 0;
@@ -1891,6 +1988,7 @@ static const double kQuietPollInterval = 0.02;
         [_mediaSession closeChannel:_uuid psm:kAVDTPPSM];
     }
     _configuration = nil;
+    _configuredDelayReporting = NO;
     uint8_t request = (uint8_t)(_chosen.seid << 2);
     [self sendCommand:kSigAbort payload:&request length:1 timeout:kStallAbortTimeout exitCode:SourceExitStallRecovery reply:^(uint8_t messageType, const uint8_t *payload, size_t length) {
         BBLog(@"Media channel stall recovery: ABORT %@, reconfiguring in 0.5 s", MessageTypeName(messageType));
@@ -2000,9 +2098,7 @@ static const double kQuietPollInterval = 0.02;
 - (void)reconsiderConfiguration:(NSString *)reason {
     if (_state < SourceStateConfigured || !_configuration) return;
     CodecChoice *choice = [self chooseCodec];
-    BOOL same = choice.endpoint == _chosen && [choice.configuration.element isEqualToData:_configuration.element] &&
-                (choice.configuration.parameters == _configuration.parameters || [choice.configuration.parameters isEqualToDictionary:_configuration.parameters]);
-    if (same) return;
+    if ([self choiceIsCurrent:choice]) return;
     // Configuration bytes unchanged, only encoder parameters changed (LDAC tier, AAC bitrate): no renegotiation needed, just
     // swap the encoder (the LDAC tier is not part of the AVDTP configuration anyway).
     // Observed (2026-10-13 20:30:12, WH-1000XM4 streaming at 990 kbps): after closing the stream (CLOSE) to change tier, the
@@ -2101,16 +2197,45 @@ static const double kQuietPollInterval = 0.02;
         }
         return;
     }
+    // Back at the stream's rate: the capture source stops converting by itself
     if (rate == _configuration.sampleRate) return;
+    // Not changed by this session (the user changed it in Audio MIDI Setup, or another program did): re-choose codec and sample rate
+    CodecChoice *choice = [self chooseCodec];
+    if ([self choiceIsCurrent:choice]) {
+        // The headphones would get the same codec at the same rate again: keep the stream open instead of closing and
+        // reopening it for nothing (a player in exclusive mode changes the device's rate with every album), and leave the
+        // device at the rate the other program chose; the capture source converts.
+        // Setting it back is not an option: Roon in exclusive mode sets the rate first and takes hog mode a moment later, so
+        // a write within that moment succeeds, and Roon then plays 96 kHz into a device at 48 kHz, resampled by macOS,
+        // while reporting a lossless exclusive output (2026-11-30). The device returns to the stream's rate the next time
+        // the stream is configured
+        pid_t owner = _systemAudio.deviceExclusiveOwner;
+        BBLog(@"Virtual device sample rate changed to %g kHz%@: the stream stays at %g kHz", rate / 1000,
+              owner != 0 ? [NSString stringWithFormat:@" by %@, which holds it exclusively", ProcessLabel(owner)] : @" by another program",
+              _configuration.sampleRate / 1000);
+        return;
+    }
     BBLog(@"Virtual device sample rate changed to %g kHz, re-choosing codec and sample rate", rate / 1000);
     _pendingReconfigure = YES;
 }
 
-- (BOOL)replaceCaptureSource API_AVAILABLE(macos(14.2)) {
+- (BOOL)choiceIsCurrent:(CodecChoice *)choice {
+    return choice.endpoint == _chosen && [choice.configuration.element isEqualToData:_configuration.element] &&
+           (choice.configuration.parameters == _configuration.parameters || [choice.configuration.parameters isEqualToDictionary:_configuration.parameters]);
+}
+
+// Rebuild the capture source at the capture device's current sample rate
+- (BOOL)replaceCaptureSource {
+    return [self replaceCaptureSourceAtRate:0];
+}
+
+// rate is what the virtual device's sound is handed out at (0: the device's current rate); a process tap always follows its
+// output device
+- (BOOL)replaceCaptureSourceAtRate:(double)rate {
     [_systemAudio stop];
     NSString *error = nil;
     if (_useVirtualDevice) {
-        _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID error:&error];
+        _systemAudio = [[SystemAudioSource alloc] initWithDeviceUID:VirtualDeviceUID sampleRate:rate error:&error];
     } else if (@available(macOS 14.2, *)) {
         _systemAudio = [[SystemAudioSource alloc] initWithError:&error];
     } else {
@@ -2144,6 +2269,7 @@ static const double kQuietPollInterval = 0.02;
             self->_media = nil;
             [self->_mediaSession closeChannel:self->_uuid psm:kAVDTPPSM];
             self->_configuration = nil;
+            self->_configuredDelayReporting = NO;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
                 self->_commandInFlight = NO;
                 if (self->_stopping) return;

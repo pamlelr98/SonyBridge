@@ -51,6 +51,24 @@ final class HeadphonesModel: ObservableObject {
     private var ldacStopCompletions: [() -> Void] = []
     private var terminating = false
 
+    // A control reconnect is not a new physical session. Only a physical
+    // disconnect or confirmed transfer of playback can rearm automatic audio.
+    private enum SmartState { case attempted, paused, away }
+    @Published private var smartStates: [String: SmartState] = [:]
+    @Published private(set) var smartAutoLDAC = false
+    @Published private(set) var smartSession = false
+    private var smartPreferenceKey: String { "SmartAutoLDAC." + deviceMac.uppercased().replacingOccurrences(of: "-", with: ":") }
+
+    var smartStatus: String {
+        if smartSession && ldacEnabled { return ldacTransitioning ? "Switching audio…" : "LDAC · Adaptive" }
+        switch smartStates[deviceMac] {
+        case .paused: return "Paused until reconnect"
+        case .away: return "Waiting for this Mac"
+        case .attempted: return "Use the audio switch to retry"
+        case nil: return "Waiting for Mac playback"
+        }
+    }
+
     @Published var connected = false
     @Published var connecting = false
     @Published var deviceName = ""
@@ -141,7 +159,7 @@ final class HeadphonesModel: ObservableObject {
         let label = activeCodecName ?? LDACPlayback.displayName(for: selectedAudioCodec)
         return ldacEnabled ? "Turn Off \(label)" : "Enable High-Quality Audio"
     }
-    var canChangeLDACQuality: Bool { hasLDACPlayback && !ldacTransitioning && (connected || ldacEnabled) }
+    var canChangeLDACQuality: Bool { hasLDACPlayback && !smartSession && !ldacTransitioning && (connected || ldacEnabled) }
     var showsLDACQualityMenu: Bool {
         selectedAudioCodec == .ldac || (selectedAudioCodec == .auto && (activeCodecName == nil || activeCodecName == "LDAC"))
     }
@@ -194,8 +212,16 @@ final class HeadphonesModel: ObservableObject {
 
     private init() {
         audioRouting.observeOutputChanges { [weak self] in
-            self?.refreshAudioOutputs()
-            self?.scheduleDiscovery(after: 1.5)
+            guard let self else { return }
+            self.refreshAudioOutputs()
+            self.scheduleDiscovery(after: 1.5)
+            if self.smartSession && self.ldacEnabled && self.ldacState != .stopping && self.ldacPlayback.outputWasChanged {
+                self.smartStates[self.deviceMac] = .paused
+                self.stopLDAC(restoringHeadsetOutput: false)
+            } else if self.smartAutoLDAC && !self.ldacEnabled && self.connected && !self.refreshingMultipoint &&
+                        !self.multipointBusy && self.audioRouting.isMusicOutput(self.deviceMac) {
+                self.refreshMultipoint()
+            }
         }
         bridge.observeBluetoothChanges { [weak self] address, connected in
             guard let self, !self.terminating else { return }
@@ -203,6 +229,9 @@ final class HeadphonesModel: ObservableObject {
                 // The Bluetooth link comes up before the control service accepts RFCOMM.
                 self.scheduleDiscovery(after: 1.5, preferred: address)
             } else {
+                if !self.ldacEnabled || self.deviceMac != address || (self.smartSession && !self.ldacTransitioning && self.smartStates[address] == .attempted) {
+                    self.smartStates.removeValue(forKey: address)
+                }
                 self.manuallyDisconnected.remove(address)
                 self.retryAfter.removeValue(forKey: address)
             }
@@ -219,6 +248,7 @@ final class HeadphonesModel: ObservableObject {
     }
 
     func selectAudioOutput(_ output: MacAudioRouting.Output) {
+        if smartAutoLDAC && ldacEnabled { smartStates[deviceMac] = .paused }
         if ldacEnabled {
             stopLDAC { [weak self] in self?.applyAudioOutput(output) }
         } else {
@@ -231,12 +261,46 @@ final class HeadphonesModel: ObservableObject {
         refreshAudioOutputs()
     }
 
+    func setSmartAutoLDAC(_ enabled: Bool) {
+        guard connected, !deviceMac.isEmpty, enabled != smartAutoLDAC else { return }
+        smartAutoLDAC = enabled
+        UserDefaults.standard.set(enabled, forKey: smartPreferenceKey)
+        smartStates.removeValue(forKey: deviceMac)
+        if !enabled {
+            if smartSession { stopLDAC() }
+        } else if !ldacEnabled && !multipointBusy && !refreshingMultipoint {
+            refreshMultipoint()
+        }
+    }
+
+    private func considerSmartLDAC() {
+        guard smartAutoLDAC, !terminating, !ldacEnabled, !deviceMac.isEmpty, connected,
+              bridge.connected, !refreshingMultipoint, !multipointBusy, !connecting,
+              smartStates[deviceMac] != .paused, hasPairedDevices, let mac = thisMac else { return }
+        if playbackDevice?.isThisMac == false {
+            if smartStates[deviceMac] != .attempted { smartStates[deviceMac] = .away }
+            return
+        }
+        guard smartStates[deviceMac] != .attempted, mac.playback, canToggleLDAC,
+              audioRouting.isMusicOutput(deviceMac) else { return }
+        // Consume before opening A2DP. The takeover may itself cause Bluetooth
+        // events, output changes and new status reads, including synchronous failure.
+        smartStates[deviceMac] = .attempted
+        startAudio(automatic: true)
+    }
+
     func toggleLDAC() {
         guard canToggleLDAC else { return }
+        if smartAutoLDAC { smartStates[deviceMac] = .paused }
         if ldacEnabled {
             stopLDAC()
             return
         }
+        startAudio(automatic: false)
+    }
+
+    private func startAudio(automatic: Bool) {
+        smartSession = automatic
         virtualDriverInstalled = LDACPlayback.isVirtualDeviceInstalled()
         let useDriver = virtualDriverInstalled && useVirtualDriver
         ldacErrorMessage = nil
@@ -250,8 +314,9 @@ final class HeadphonesModel: ObservableObject {
         stopDynamicPolling()
         bridge.disconnect()
         if let error = ldacPlayback.start(address: deviceMac,
-                                          codec: selectedAudioCodec,
-                                          quality: ldacQuality,
+                                          codec: automatic ? .ldac : selectedAudioCodec,
+                                          automatic: automatic,
+                                          quality: automatic ? .adaptive : ldacQuality,
                                           useVirtualDevice: useDriver,
                                           desiredSampleRate: useDriver ? desiredSampleRate : 0) {
             ldacStatusChanged(.off, rate: 0, error: error)
@@ -261,6 +326,7 @@ final class HeadphonesModel: ObservableObject {
     func stopLDAC(restoringHeadsetOutput: Bool = true, completion: (() -> Void)? = nil) {
         guard ldacEnabled else { completion?(); return }
         if let completion { ldacStopCompletions.append(completion) }
+        guard ldacState != .stopping else { return }
         assignIfChanged(\.ldacState, .stopping)
         stopTrackingLDACBitrate()
         ldacPlayback.stop(restoringHeadsetOutput: restoringHeadsetOutput)
@@ -326,6 +392,7 @@ final class HeadphonesModel: ObservableObject {
 
     private func ldacStatusChanged(_ status: SHCLDACStatus, rate: Double, error: String?) {
         if status == .off {
+            smartSession = false
             ldacState = .off
             ldacErrorMessage = error
             activeCodecName = nil
@@ -466,6 +533,7 @@ final class HeadphonesModel: ObservableObject {
         if let address = bridge.deviceMac { manuallyDisconnected.remove(address) }
         s2cAutoDisablePending = true
         syncFromBridge()
+        smartAutoLDAC = !deviceMac.isEmpty && UserDefaults.standard.bool(forKey: smartPreferenceKey)
         startWatchingConnection()
         refreshStatus()
         startDynamicPolling()
@@ -500,14 +568,21 @@ final class HeadphonesModel: ObservableObject {
                     self.setSpeakToChat(false)
                 }
             }
+            if self.smartAutoLDAC && !self.ldacEnabled && self.hasPairedDevices && !self.refreshingMultipoint {
+                self.refreshMultipoint()
+            }
         }
     }
 
     func refreshMultipoint() {
+        guard !refreshingMultipoint else { return }
+        let address = deviceMac
         refreshingMultipoint = true
-        bridge.refreshMultipoint {
+        bridge.refreshMultipoint { fresh in
             self.refreshingMultipoint = false
+            guard fresh && self.deviceMac == address && self.connected && self.bridge.connected else { return }
             self.syncMultipointFromBridge()
+            self.considerSmartLDAC()
         }
     }
 
@@ -518,8 +593,12 @@ final class HeadphonesModel: ObservableObject {
         bridge.switchPlayback(toAddress: device.address, fix: fix) { ok, error in
             self.multipointBusy = false
             if !ok, let error = error { self.errorMessage = error }
-            if ok && !device.isThisMac { self.stopLDAC(restoringHeadsetOutput: false) }
+            if ok && !device.isThisMac {
+                if self.smartSession { self.smartStates[self.deviceMac] = .away }
+                self.stopLDAC(restoringHeadsetOutput: false)
+            }
             self.syncMultipointFromBridge()
+            if ok && device.isThisMac && self.smartAutoLDAC { self.refreshMultipoint() }
         }
     }
 
@@ -549,7 +628,10 @@ final class HeadphonesModel: ObservableObject {
         if ldacEnabled {
             let switchedElsewhere = playbackPinnedElsewhere ||
                 (hasPlaybackPinState && playbackDevice?.isThisMac == false && thisMac != nil)
-            if switchedElsewhere { stopLDAC(restoringHeadsetOutput: false) }
+            if switchedElsewhere || (smartSession && playbackDevice?.isThisMac == false && thisMac != nil) {
+                if smartSession && ldacState != .stopping { smartStates[deviceMac] = .away }
+                stopLDAC(restoringHeadsetOutput: false)
+            }
             return
         }
 
@@ -617,11 +699,12 @@ final class HeadphonesModel: ObservableObject {
         var tick = 0
         dynamicTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             guard let self = self, self.connected, self.bridge.connected else { return }
-            // Every 5th tick (10 s), re-read playback so the panel and audio routing follow changes
+            // Read playback every 10 s (4 s for Smart Auto) so routing follows changes
             // made from other devices. Skip while a multipoint write or refresh is in flight.
             tick += 1
-            if tick % 5 == 0 && self.hasPairedDevices && !self.multipointBusy && !self.refreshingMultipoint {
-                self.bridge.refreshMultipoint { self.syncMultipointFromBridge() }
+            let interval = self.smartAutoLDAC ? 2 : 5
+            if tick % interval == 0 && (self.hasPairedDevices || self.smartAutoLDAC) && !self.multipointBusy && !self.refreshingMultipoint {
+                self.refreshMultipoint()
             }
             self.bridge.refreshDynamic {
                 // Only publish what refreshDynamic actually re-read: ambient/NC state and the battery.

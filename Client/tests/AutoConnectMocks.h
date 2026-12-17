@@ -7,3 +7,7 @@ void setConnectedHeadsets(NSArray<NSString *> * _Nonnull addresses);
 void emitBluetoothChange(NSString * _Nonnull address, BOOL connected);
 void dropControlLink(void);
 int controlAttempts(void);
+void setPlaybackSource(int source);
+int audioStarts(void);
+void failNextAudioStart(void);
+void failNextSourceRead(void);

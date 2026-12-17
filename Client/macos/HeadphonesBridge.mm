@@ -378,16 +378,19 @@ static IOBluetoothDevice *connectedSonyHeadset() {
     });
 }
 
-- (void)refreshMultipointWithCompletion:(void (^)(void))completion {
+- (void)refreshMultipointWithCompletion:(void (^)(BOOL fresh))completion {
     // GETs only, and v2 only: on v1 these opcodes are unverified (0x22-style collisions are possible).
     if (!_hp || !self.connected || _bt->getProtocolVersion() != SonyProtocolVersion::V2 || !_initialized.load()) {
-        completion();
+        completion(NO);
         return;
     }
     auto hp = _hp;
     dispatch_async(_cmdQueue, ^{
-        try { hp->requestMultipoint(); } catch (std::exception &exc) {}
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(); });
+        BOOL fresh = NO;
+        try { hp->requestMultipoint(); fresh = YES; } catch (std::exception &exc) {}
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(fresh && self->_hp == hp && self.connected);
+        });
     });
 }
 
